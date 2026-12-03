@@ -49,7 +49,7 @@ export function DynamicTests({kind}: {kind: 'coding' | 'aptitude' | 'communicati
           </select></label>
         </>}
         <button disabled={busy}>{busy ? 'Working…' : 'Generate new test'}</button>
-      </form><p className="muted">{kind === 'aptitude' ? 'Choose 1–50 questions from Verbal, Quantitative, and Analytical Aptitude only. Each new test varies the questions while staying within the syllabus and your chosen difficulty.' : kind === 'communication' ? 'Choose 1–50 questions across emails, introductions, project explanations, teamwork, client communication, and presentations. Recent questions are avoided, with practice scenarios available if AI generation repeats.' : 'Choose 1–50 questions. Each new test generates a fresh set for your target role.'}</p>
+      </form><p className="muted">{kind === 'aptitude' ? 'Choose 1–50 questions from Quantitative Aptitude, Logical Reasoning, Verbal Ability, and Advanced Aptitude. Each new test varies the questions while staying within the syllabus and your chosen difficulty.' : kind === 'communication' ? 'Choose 1–50 questions across emails, introductions, project explanations, teamwork, client communication, and presentations. Recent questions are avoided, with practice scenarios available if AI generation repeats.' : 'Choose 1–50 questions. Each new test generates a fresh set for your target role.'}</p>
       {kind === 'aptitude' && <AptitudeTopics/>}
     </section>
     {error && <p className="error" role="alert">{error}</p>}

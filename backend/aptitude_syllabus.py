@@ -35,6 +35,79 @@ SYLLABUS = {
         "Numerical relations and reasoning": "Numerical relations and analytical reasoning.",
     },
 }
+# Expanded syllabus retains the earlier concepts alongside the requested additions.
+SYLLABUS["Verbal Ability"] = SYLLABUS.pop("Verbal Aptitude")
+SYLLABUS["Logical Reasoning"] = SYLLABUS.pop("Analytical Aptitude")
+SYLLABUS["Quantitative Aptitude"].update({
+    "Number System": "Divisibility rules, HCF and LCM, remainders, unit digits, prime numbers, factors and multiples.",
+    "Simplification": "BODMAS, fractions, decimals, surds and indices.",
+    "Percentages": "Percentage increase and decrease, successive percentages, percentage comparison.",
+    "Profit and Loss": "Cost price, selling price, marked price, discount and successive discounts.",
+    "Simple Interest": "Principal, rate, time and interest calculation.",
+    "Compound Interest": "Annual and half-yearly compounding, depreciation.",
+    "Ratio and Proportion": "Direct proportion, inverse proportion and compound ratio.",
+    "Average": "Basic, weighted and combined averages.",
+    "Mixtures and Alligation": "Mixture problems, replacement problems and concentration.",
+    "Time and Work": "Individual and combined work, work efficiency, pipes and cisterns.",
+    "Time, Speed and Distance": "Relative speed, trains, boats and streams, races.",
+    "Problems on Ages": "Present, past and future ages.",
+    "Partnership": "Investment and profit sharing.",
+    "Permutation and Combination": "Arrangements, selections and circular permutations.",
+    "Probability": "Coins, dice, cards and conditional probability.",
+    "Sequence and Series": "Number series, arithmetic progressions and geometric progressions.",
+    "Mensuration": "Area, perimeter, volume and surface area.",
+    "Data Interpretation": "Tables, bar graphs, pie charts, line graphs and caselets.",
+    "Logarithms": "Logarithmic rules and logarithmic equations.",
+    "Algebra": "Linear equations, quadratic equations, inequalities and algebraic identities.",
+})
+SYLLABUS["Logical Reasoning"].update({
+    "Number Series": "Find patterns and missing terms in number series.",
+    "Alphabet Series": "Alphabet patterns and missing letters.",
+    "Coding and Decoding": "Infer and apply letter, number or symbol coding rules.",
+    "Blood Relations": "Infer family relationships from supplied statements.",
+    "Direction Sense": "Directions, turns and displacement.",
+    "Seating Arrangements": "Linear and circular arrangements with explicit constraints.",
+    "Syllogisms": "Determine conclusions logically entailed by categorical premises.",
+    "Classification (Odd One Out)": "Identify the item that differs under a stated or unambiguous rule.",
+    "Ranking and Ordering": "Positions, ranks and relative ordering.",
+    "Logical Puzzles": "Floor puzzles, box puzzles and scheduling puzzles.",
+    "Statement and Assumptions": "Identify assumptions needed by a statement or argument.",
+    "Statement and Conclusions": "Identify conclusions supported by supplied statements.",
+    "Data Sufficiency": "Determine which supplied statements suffice to answer a question.",
+    "Calendar Problems": "Dates, weekdays and leap years.",
+    "Clock Problems": "Clock angles, times and relative hand positions.",
+    "Venn Diagrams": "Set membership and overlaps from explicitly supplied data.",
+    "Non-Verbal Reasoning": "Mirror images, water images, paper folding, figure completion and figure series. Supply a complete labeled text grid or coordinates for every figure; never require an absent image.",
+})
+SYLLABUS["Verbal Ability"].update({
+    "Synonyms": "Identify equivalent word meanings in context.",
+    "Antonyms": "Identify opposite word meanings in context.",
+    "Vocabulary": "Word meaning and appropriate usage.",
+    "Sentence Correction": "Correct grammar or usage while preserving meaning.",
+    "Error Detection": "Identify grammatical errors in a supplied sentence.",
+    "Fill in the Blanks": "Choose words that complete the supplied sentence correctly.",
+    "Para Jumbles": "Reorder supplied sentences into a coherent paragraph.",
+    "Sentence Completion": "Complete a sentence with a logically and grammatically suitable phrase.",
+    "Active and Passive Voice": "Transform between active and passive voice while preserving tense and meaning.",
+    "Direct and Indirect Speech": "Reported speech, tense and pronoun changes.",
+    "Cloze Test": "Choose the correct missing word within a supplied passage.",
+    "Sentence Arrangement": "Arrange sentences in a coherent order.",
+    "Critical Reasoning": "Evaluate arguments, strengthen or weaken claims and identify inferences.",
+})
+SYLLABUS["Advanced Aptitude"] = {
+    "Advanced Probability": "Multi-stage probability and dependent or independent events.",
+    "Advanced Permutation and Combination": "Constrained counting, arrangements and selections.",
+    "Conditional Probability": "Conditional probability, sample spaces and Bayes' rule.",
+    "Set Theory": "Sets, operations, cardinalities and inclusion-exclusion.",
+    "Mathematical Induction": "Base cases, induction hypotheses and induction steps.",
+    "Mathematical Puzzles": "Self-contained mathematical deduction puzzles.",
+    "Advanced Data Interpretation": "Multi-table or multi-chart data interpretation with all data supplied.",
+    "Logical Grid Puzzles": "Assign entities to categories using a complete set of stated constraints.",
+    "Optimization Problems": "Find feasible minima or maxima under explicit constraints.",
+    "Basic Statistics": "Mean, median, mode, variance and standard deviation.",
+}
+SYLLABUS = {section: SYLLABUS[section] for section in (
+    "Quantitative Aptitude", "Logical Reasoning", "Verbal Ability", "Advanced Aptitude")}
 TOPIC_SECTION = {topic: section for section, topics in SYLLABUS.items() for topic in topics}
 
 
@@ -100,6 +173,13 @@ def demo_question(spec):
         "Analogy": (f"{name} is checking this analogy: {analogy[0]} : {analogy[1]} :: {analogy[2]} : ?", ["weight", "distance", analogy[3], "price"]),
         "Numerical relations and reasoning": (f"If a ◇ b means a + 2b, what is {n} ◇ 3?", [str(n+2), str(n+3), str(n+6), str(n+9)]),
     }
-    prompt, choices = prompts[topic]
+    if topic not in prompts:
+        # Demo mode illustrates the named concept; live mode generates full exercises.
+        scope = SYLLABUS[spec["section"]][topic]
+        prompt = f"Demo exercise {n}: which description matches {topic}?"
+        choices = ["Operating-system process scheduling", "Database index maintenance", scope.split(".")[0].split(",")[0],
+                   "Network packet routing"]
+    else:
+        prompt, choices = prompts[topic]
     return {"topic": topic, "prompt": prompt, "choices": choices, "correct": 2,
             "explanation": f"The correct choice for this simulated exercise is {choices[2]}."}

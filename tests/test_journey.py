@@ -420,7 +420,7 @@ def test_aptitude_uses_only_supplied_syllabus_and_varies_questions():
         account(client, "syllabus-practice")
         request(client, "POST", "/job-descriptions", json={"company": "Example", "role": "Engineer", "description": "Required: Python"})
         sections = request(client, "GET", "/aptitude/syllabus")
-        assert [section["section"] for section in sections] == ["Verbal Aptitude", "Quantitative Aptitude", "Analytical Aptitude"]
+        assert [section["section"] for section in sections] == ["Quantitative Aptitude", "Logical Reasoning", "Verbal Ability", "Advanced Aptitude"]
         assert {topic for section in sections for topic in section["topics"]} == set(TOPIC_SECTION)
         previous = set()
         for mode in ("general", "target"):
@@ -452,9 +452,9 @@ def test_off_syllabus_labels_and_content_are_replaced(monkeypatch):
         account(client, "syllabus-filter")
         request(client, "POST", "/job-descriptions", json={"company": "Example", "role": "Engineer", "description": "Required: Python"})
         monkeypatch.setattr(coach, "generate", generate)
-        result = request(client, "POST", "/tests", 201, json={"kind": "aptitude", "count": 3, "aptitude_mode": "target"})
-        assert [call["count"] for call in generation_calls] == [3, 3, 1]
-        assert len(result["questions"]) == 3
+        result = request(client, "POST", "/tests", 201, json={"kind": "aptitude", "count": 4, "aptitude_mode": "target"})
+        assert [call["count"] for call in generation_calls] == [4, 4, 1]
+        assert len(result["questions"]) == 4
         assert {q["section"] for q in result["questions"]} == set(main.SYLLABUS)
         assert all("virtual memory" not in q["prompt"] and q["topic"] != "Operating Systems" for q in result["questions"])
         assert generation_calls[0]["target"] == {"company": "Example", "role": "Engineer"}
@@ -699,3 +699,20 @@ def test_retrieval_role_aliases_broad_queries_and_keyword_matches(monkeypatch):
             assert [source["id"] for source in sources] == [approved.id]
         assert coach.retrieve(db, "Retrieval Labs", "Accountant", "PostgreSQL") == []
         assert coach.retrieve(db, "Retrieval Labs", "DSE", "photosynthesis") == []
+
+
+def test_expanded_aptitude_topics_have_scopes_and_valid_demo_choices():
+    from backend.aptitude_syllabus import SYLLABUS, demo_question
+    expected = {
+        "Quantitative Aptitude": {"Number System", "Profit and Loss", "Time and Work", "Algebra", "Logarithms"},
+        "Logical Reasoning": {"Non-Verbal Reasoning", "Clock Problems", "Data Sufficiency", "Logical Puzzles"},
+        "Verbal Ability": {"Cloze Test", "Critical Reasoning", "Active and Passive Voice", "Direct and Indirect Speech"},
+        "Advanced Aptitude": {"Advanced Probability", "Set Theory", "Optimization Problems", "Mathematical Induction"},
+    }
+    for section, topics in SYLLABUS.items():
+        assert expected[section] <= set(topics)
+        for topic, scope in topics.items():
+            assert scope
+            question = demo_question({"section": section, "topic": topic})
+            main.QuestionBatch.model_validate({"questions": [question]})
+            assert len(set(question["choices"])) == 4

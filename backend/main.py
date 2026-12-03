@@ -733,7 +733,7 @@ def test_view(record):
 
 @app.get("/api/aptitude/syllabus")
 def aptitude_syllabus(user: CurrentUser):
-    return [{"section": section, "topics": list(topics)} for section, topics in SYLLABUS.items()]
+    return [{"section": section, "topics": list(topics), "scopes": topics} for section, topics in SYLLABUS.items()]
 
 
 @app.post("/api/tests", status_code=201)
