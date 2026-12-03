@@ -265,6 +265,8 @@ def test_duplicate_questions_are_replaced(monkeypatch):
 def test_aptitude_verification_replaces_invalid_options_and_corrects_key(monkeypatch):
     generation_calls = []
     def generated(schema, instruction, payload, demo):
+        if schema is main.AptitudeEvaluation:
+            return {"valid": True, "correct_answer": "75 km/h", "explanation": "Total distance = 300 km; time = 4 hours; average speed = 75 km/h."}
         if schema is main.QuestionBatch:
             generation_calls.append(payload)
             return {"questions": [{"topic": "Quantitative", "prompt": "A train travels 120 km at 60 km/h and 180 km at 90 km/h. What is its average speed?",
@@ -291,6 +293,66 @@ def test_aptitude_verification_replaces_invalid_options_and_corrects_key(monkeyp
         assert feedback["selected_choice"] == feedback["correct_choice"] == 2
         assert "75 km/h" in feedback["explanation"]
         assert request(client, "POST", path, json={"answers": {question["id"]: 0}}) == result
+
+
+def test_aptitude_submission_solves_question_with_selected_answer_and_rechecks(monkeypatch):
+    from uuid import uuid4
+    from sqlalchemy import select
+    from backend.db import Record
+    calls = []
+    def analyze(schema, instruction, payload, demo):
+        assert schema is main.AptitudeEvaluation
+        assert payload["selected_answer"] == "75 km/h"
+        assert payload["selected_choice"] == 1
+        assert payload["options"] == ["72 km/h", "75 km/h", "80 km/h", "90 km/h"]
+        assert "correct" not in payload and "explanation" not in payload
+        calls.append(payload)
+        return {"valid": True, "correct_answer": "75 km/h", "explanation": "120/60 + 180/90 = 4 hours; 300/4 = 75 km/h. Your selected answer is correct."}
+    with TestClient(main.app) as client:
+        student = account(client, "aptitude-analysis")
+        target = request(client, "POST", "/job-descriptions", json={"company": "Example", "role": "Engineer", "description": "Required: Python"})
+        qid = uuid4().hex
+        with Session.begin() as db:
+            test = Record(user_id=student["id"], target_id=target["id"], kind="test", data={"kind": "aptitude", "questions": [{
+                "id": qid, "topic": "Quantitative", "prompt": "A train travels 120 km at 60 km/h and then 180 km at 90 km/h. What is its average speed?",
+                "choices": ["72 km/h", "75 km/h", "80 km/h", "90 km/h"], "correct": 0,
+                "explanation": "Average speed is 75 km/h. Choice 0.", "answer_verified": True}], "results": {}})
+            db.add(test)
+            db.flush()
+            test_id = test.id
+        monkeypatch.setattr(coach, "generate", analyze)
+        path = f"/tests/{test_id}/questions/{qid}"
+        result = request(client, "POST", path + "/submit", json={"answers": {qid: 1}})
+        assert result["results"][qid]["score"] == 100
+        assert result["results"][qid]["correct_choice"] == 1
+        assert request(client, "POST", path + "/submit", json={"answers": {qid: 0}}) == result
+        assert len(calls) == 1
+        # Simulate a previously saved result with the screenshot's stale option index.
+        with Session.begin() as db:
+            test = db.get(Record, test_id)
+            test.data = {**test.data, "results": {qid: {"score": 0, "correct_choice": 0, "selected_choice": 1, "explanation": "Stale result"}}}
+            summary = db.scalar(select(Record).where(Record.key == test_id, Record.kind == "assessment"))
+            summary.data = {**summary.data, "score": 0}
+        corrected = request(client, "POST", path + "/recheck")
+        assert corrected["results"][qid]["score"] == 100
+        assert corrected["results"][qid]["selected_choice"] == corrected["results"][qid]["correct_choice"] == 1
+        with Session() as db:
+            summaries = db.scalars(select(Record).where(Record.key == test_id, Record.kind == "assessment")).all()
+            assert len(summaries) == 1 and summaries[0].data["score"] == 100
+        monkeypatch.setattr(coach, "generate", lambda *args: {"valid": True, "correct_answer": "76 km/h", "explanation": "No matching option"})
+        request(client, "POST", path + "/recheck", 503)
+        assert next(test for test in request(client, "GET", "/tests") if test["id"] == test_id) == corrected
+
+
+def test_aptitude_wrong_or_ambiguous_answer_is_handled(monkeypatch):
+    question = {"prompt": "What is 2 + 3?", "choices": ["4", "5", "6", "7"], "correct": 0, "explanation": "Bad key"}
+    monkeypatch.setattr(coach, "generate", lambda *args: {"valid": True, "correct_answer": "5", "explanation": "2 + 3 = 5; the selected value 4 is incorrect."})
+    result = main.evaluate_aptitude_answer(question, 0)
+    assert result["score"] == 0 and result["correct_choice"] == 1
+    monkeypatch.setattr(coach, "generate", lambda *args: {"valid": False, "correct_answer": None, "explanation": "Ambiguous question"})
+    with pytest.raises(main.HTTPException) as error:
+        main.evaluate_aptitude_answer(question, 0)
+    assert error.value.status_code == 422
 
 
 def test_public_reference_fallback(monkeypatch):

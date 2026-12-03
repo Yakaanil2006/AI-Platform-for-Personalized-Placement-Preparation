@@ -60,6 +60,8 @@ export function DynamicTests({kind}: {kind: 'coding' | 'aptitude' | 'communicati
             {result.correct_choice != null && <><p><strong>Your answer:</strong> {result.selected_choice != null ? `${String.fromCharCode(65 + result.selected_choice)}. ${question.choices[result.selected_choice]}` : 'Not recorded for this older attempt.'}</p>
               <p><strong>Correct answer:</strong> {String.fromCharCode(65 + result.correct_choice)}. {question.choices[result.correct_choice]}</p>
               <p>{result.selected_choice != null ? result.selected_choice === result.correct_choice ? 'Your selection is correct.' : 'Your selection is incorrect.' : ''}</p></>}
+            {kind === 'aptitude' && result.selected_choice != null && <button className="secondary" disabled={busy}
+              onClick={() => void run(async () => update(await api<Test>('/tests/' + current.id + '/questions/' + question.id + '/recheck', 'POST')))}>{busy ? 'Analyzing…' : 'Re-evaluate answer'}</button>}
             {result.improvements?.map((text, i) => <p key={i}>{text}</p>)}</> :
           <form onSubmit={event => {
             event.preventDefault();

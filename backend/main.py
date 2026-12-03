@@ -602,6 +602,41 @@ class AptitudeChecks(Input):
     checks: list[AptitudeCheck] = Field(min_length=1, max_length=5)
 
 
+class AptitudeEvaluation(Input):
+    valid: bool
+    correct_answer: str | None = Field(default=None, max_length=100)
+    explanation: str = Field(min_length=1, max_length=2000)
+
+
+def evaluate_aptitude_answer(question, selected):
+    from .coach import generate
+    choices = question["choices"]
+    if len(choices) != 4 or not 0 <= selected < len(choices):
+        raise HTTPException(422, "Select one of the available answers.")
+    analysis = generate(AptitudeEvaluation,
+        "Solve the aptitude question independently, then analyze the student's selected answer. "
+        "Check arithmetic, units, grammar, and assumptions. The selected answer is not evidence of correctness. "
+        "Set valid=true only if the question is unambiguous and exactly one option is correct. "
+        "Return correct_answer as the EXACT text of that option, including units, without a letter or index prefix. "
+        "If no option or several options are correct, set valid=false and correct_answer=null. "
+        "Explain the calculation or reasoning and why the selected answer is correct or incorrect. "
+        "Refer to answer values, never to option numbers or letters. Never force the nearest numerical option.",
+        {"question": question["prompt"], "options": choices,
+         "selected_answer": choices[selected], "selected_choice": selected},
+        lambda: {"valid": True, "correct_answer": choices[question["correct"]], "explanation": question["explanation"]})
+    if not analysis["valid"]:
+        raise HTTPException(422, "This question could not be evaluated unambiguously. No score was changed. Please try a new test.")
+    def normalized(value):
+        return " ".join((value or "").split()).casefold()
+    matches = [index for index, choice in enumerate(choices) if normalized(choice) == normalized(analysis["correct_answer"])]
+    if len(matches) != 1:
+        raise HTTPException(503, "Answer analysis did not match a unique option. No score was changed. Please retry.")
+    correct = matches[0]
+    return {"score": 100 if selected == correct else 0,
+            "explanation": analysis["explanation"], "correct_choice": correct,
+            "selected_choice": selected, "evaluation_version": 1}
+
+
 def verify_aptitude(questions):
     if not questions:
         return []
@@ -716,6 +751,15 @@ def tests(db: Db, user: CurrentUser):
 
 @app.post("/api/tests/{test_id}/questions/{question_id}/submit")
 def submit_test_answer(test_id: str, question_id: str, payload: AssessmentInput, db: Db, user: CurrentUser):
+    return evaluate_test_answer(test_id, question_id, payload, db, user)
+
+
+@app.post("/api/tests/{test_id}/questions/{question_id}/recheck")
+def recheck_test_answer(test_id: str, question_id: str, db: Db, user: CurrentUser):
+    return evaluate_test_answer(test_id, question_id, AssessmentInput(), db, user, recheck=True)
+
+
+def evaluate_test_answer(test_id, question_id, payload, db, user, *, recheck=False):
     target = job(user)
     record = db.get(Record, test_id)
     if not record or (record.user_id, record.target_id, record.kind) != (user.id, target["id"], "test"):
@@ -723,21 +767,20 @@ def submit_test_answer(test_id: str, question_id: str, payload: AssessmentInput,
     question = next((q for q in record.data["questions"] if q["id"] == question_id), None)
     if not question:
         raise HTTPException(404, "Question not found.")
-    if question_id in record.data["results"]:
-        return test_view(record)
     kind = record.data["kind"]
+    saved = record.data["results"].get(question_id)
+    if recheck:
+        if kind != "aptitude" or not saved or saved.get("selected_choice") is None:
+            raise HTTPException(422, "A saved aptitude answer is required for re-evaluation.")
+        payload = AssessmentInput(answers={question_id: saved["selected_choice"]})
+    elif saved:
+        return test_view(record)
     if kind == "aptitude":
         if set(payload.answers) != {question_id}:
             raise HTTPException(422, "Select one answer.")
-        if not question.get("answer_verified"):
-            checked = verify_aptitude([question])
-            if not checked:
-                raise HTTPException(422, "This older question has ambiguous or invalid options. Please generate a new test.")
-            question = checked[0]
-            record.data = {**record.data, "questions": [question if q["id"] == question_id else q for q in record.data["questions"]]}
-        result = {"score": 100 if payload.answers[question_id] == question["correct"] else 0,
-                  "explanation": question["explanation"], "correct_choice": question["correct"],
-                  "selected_choice": payload.answers[question_id]}
+        result = evaluate_aptitude_answer(question, payload.answers[question_id])
+        question = {**question, "correct": result["correct_choice"], "explanation": result["explanation"], "answer_verified": True}
+        record.data = {**record.data, "questions": [question if q["id"] == question_id else q for q in record.data["questions"]]}
     else:
         if not payload.answer or (kind == "coding" and not payload.language):
             raise HTTPException(422, "Enter an answer and select a coding language.")
@@ -753,10 +796,15 @@ def submit_test_answer(test_id: str, question_id: str, payload: AssessmentInput,
         topics = {}
         for q in record.data["questions"]:
             topics.setdefault(q["topic"], []).append(results[q["id"]]["score"])
-        db.add(Record(user_id=user.id, target_id=target["id"], kind="assessment", key=record.id,
-                      data={"kind": kind, "score": round(sum(r["score"] for r in results.values()) / len(results)),
-                            "topics": {topic: round(sum(scores) / len(scores)) for topic, scores in topics.items()},
-                            "explanation": f"Completed {len(results)}-question {kind} test.", "test_id": record.id}))
+        summary_data = {"kind": kind, "score": round(sum(r["score"] for r in results.values()) / len(results)),
+                        "topics": {topic: round(sum(scores) / len(scores)) for topic, scores in topics.items()},
+                        "explanation": f"Completed {len(results)}-question {kind} test.", "test_id": record.id}
+        summary = db.scalar(select(Record).where(Record.user_id == user.id, Record.target_id == target["id"],
+                                                Record.kind == "assessment", Record.key == record.id))
+        if summary:
+            summary.data = summary_data
+        else:
+            db.add(Record(user_id=user.id, target_id=target["id"], kind="assessment", key=record.id, data=summary_data))
     db.commit()
     return test_view(record)
 
