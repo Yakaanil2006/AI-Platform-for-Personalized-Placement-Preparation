@@ -126,6 +126,13 @@ tbody tr:hover { background: #fafbf9; }
 .sources .pill { margin-left: 8px; }
 .sources .muted { margin: 8px 0 0; font-size: 12px; }
 .preserve { white-space: pre-wrap; }
+.answer-explanation { margin: 20px 0 24px; padding: 20px 24px; border: 1px solid var(--border); border-radius: 8px; background: #f7f9f6; }
+.answer-explanation h4 { margin: 0 0 16px; font-size: 14px; color: var(--primary); }
+.answer-explanation ol { display: grid; gap: 16px; margin: 0; padding-left: 24px; }
+.answer-explanation li { padding-left: 8px; }
+.answer-explanation li::marker { color: var(--primary); font-weight: 500; }
+.answer-explanation p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.answer-explanation .answer-conclusion { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
 .task { display: flex; align-items: flex-start; gap: 12px; padding: 16px 0; border-top: 1px solid var(--border); }
 .task input { margin-top: 4px; }
 .task:has(input:checked) > span { color: var(--muted); }

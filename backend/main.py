@@ -606,6 +606,7 @@ class AptitudeEvaluation(Input):
     valid: bool
     correct_answer: str | None = Field(default=None, max_length=100)
     explanation: str = Field(min_length=1, max_length=2000)
+    steps: list[Annotated[str, Field(min_length=1, max_length=700)]] = Field(default_factory=list, max_length=8)
 
 
 def evaluate_aptitude_answer(question, selected):
@@ -620,6 +621,11 @@ def evaluate_aptitude_answer(question, selected):
         "Return correct_answer as the EXACT text of that option, including units, without a letter or index prefix. "
         "If no option or several options are correct, set valid=false and correct_answer=null. "
         "Explain the calculation or reasoning and why the selected answer is correct or incorrect. "
+        "Return steps as an ordered list of 3 to 6 short reasoning steps. Start with the given facts, "
+        "then the rule/formula or logical inference, then the calculation or conclusion, and finally "
+        "why the selected answer does or does not follow. Put one idea in each step. "
+        "Use line breaks inside a step for separate equations where useful. Do not add step numbers or Markdown; the interface formats them. "
+        "Keep explanation as a short final summary rather than repeating all steps in one paragraph. "
         "Refer to answer values, never to option numbers or letters. Never force the nearest numerical option.",
         {"question": question["prompt"], "options": choices,
          "selected_answer": choices[selected], "selected_choice": selected},
@@ -634,7 +640,7 @@ def evaluate_aptitude_answer(question, selected):
     correct = matches[0]
     return {"score": 100 if selected == correct else 0,
             "explanation": analysis["explanation"], "correct_choice": correct,
-            "selected_choice": selected, "evaluation_version": 1}
+            "selected_choice": selected, "steps": analysis.get("steps", []), "evaluation_version": 1}
 
 
 def verify_aptitude(questions):

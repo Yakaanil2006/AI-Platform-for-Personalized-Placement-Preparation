@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react';
 import {api, type Feedback} from './api';
 import {CodingPrompt} from './CodingPrompt';
+import {AnswerExplanation} from './AnswerExplanation';
 
 type Question = {id: string; topic: string; prompt: string; choices: string[]};
 type Test = {id: string; kind: string; language?: string | null; questions: Question[]; results: Record<string, Feedback & {correct_choice?: number; selected_choice?: number}>; complete: boolean};
@@ -56,7 +57,7 @@ export function DynamicTests({kind}: {kind: 'coding' | 'aptitude' | 'communicati
       {current.questions.map((question, index) => {
         const result = current.results[question.id];
         return <section className="result" key={question.id}><h3>Question {index + 1} · {question.topic}</h3><>{kind === 'coding' ? <CodingPrompt prompt={question.prompt}/> : <p className="preserve">{question.prompt}</p>}</>
-          {result ? <><strong>{result.score}%</strong><p>{result.explanation}</p>
+          {result ? <><strong>{result.score}%</strong>{kind === 'aptitude' ? <AnswerExplanation explanation={result.explanation} steps={result.steps}/> : <p className="preserve">{result.explanation}</p>}
             {result.correct_choice != null && <><p><strong>Your answer:</strong> {result.selected_choice != null ? `${String.fromCharCode(65 + result.selected_choice)}. ${question.choices[result.selected_choice]}` : 'Not recorded for this older attempt.'}</p>
               <p><strong>Correct answer:</strong> {String.fromCharCode(65 + result.correct_choice)}. {question.choices[result.correct_choice]}</p>
               <p>{result.selected_choice != null ? result.selected_choice === result.correct_choice ? 'Your selection is correct.' : 'Your selection is incorrect.' : ''}</p></>}
