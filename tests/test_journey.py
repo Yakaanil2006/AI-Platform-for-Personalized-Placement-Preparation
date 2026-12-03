@@ -304,6 +304,41 @@ def test_focused_skill_interview_updates_evidence_after_completion(monkeypatch):
         assert gap["score"] == 40 and gap["status"] == "weak"
 
 
+def test_interview_reference_answer_is_returned_only_after_submission(monkeypatch):
+    with TestClient(main.app) as client:
+        account(client, "structured-interview")
+        request(client, "POST", "/job-descriptions", json={"company": "Example", "role": "Engineer", "description": "Required: SQL"})
+        session = request(client, "POST", "/skill-gaps/verify", 201, json={"topic": "SQL"})
+        assert session["turns"] == []
+        assert "sample_answer" not in session["question"]
+        result = request(client, "POST", f"/interviews/{session['id']}/answer", json={
+            "question_id": session["question"]["id"], "answer": "An inner join matches rows by a key."})
+        feedback = result["turns"][0]["feedback"]
+        assert feedback["steps"] and len(feedback["sample_sections"]) >= 2
+        assert request(client, "GET", f"/interviews/{session['id']}")["turns"][0]["feedback"] == feedback
+        assert "sample_answer" not in result["question"]
+
+
+def test_interview_feedback_schema_supports_structured_reference(monkeypatch):
+    class Responder:
+        def with_structured_output(self, schema, **kwargs):
+            assert schema is coach.InterviewFeedback
+            return self
+        def invoke(self, messages):
+            return {"score": 85, "strengths": ["Explained complement lookup"], "improvements": ["Discuss duplicates"],
+                    "explanation": "A sound approach with a missing edge case.",
+                    "steps": ["The hash map approach is appropriate.", "Explain how duplicate values are handled."],
+                    "sample_answer": "Approach:\nStore each value and index in a hash map.\n\nComplexity:\nO(n) time and O(n) space.",
+                    "sample_sections": [{"title": "Approach", "content": "Store each value and index in a hash map."},
+                                        {"title": "Complexity", "content": "O(n) time and O(n) space."}]}
+    monkeypatch.setattr(coach, "DEMO", False)
+    monkeypatch.setattr(coach, "model", lambda: Responder())
+    result = coach.feedback("interview", {"prompt": "Explain two sum.", "topic": "DSA", "answer": "Use a map."})
+    assert result["score"] == 85 and len(result["steps"]) == 2
+    assert "Approach:\n" in result["sample_answer"]
+    assert [section["title"] for section in result["sample_sections"]] == ["Approach", "Complexity"]
+
+
 def test_skill_verification_is_scoped_to_student_and_target():
     with TestClient(main.app) as owner, TestClient(main.app) as other, TestClient(main.app) as senior:
         account(owner, "skill-owner")

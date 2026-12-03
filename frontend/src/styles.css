@@ -116,6 +116,24 @@ nav button[aria-current]::before { position: absolute; left: 0; top: 10px; botto
 .skill-verify-button { white-space: nowrap; }
 .skill-gap-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
 .skill-interview-question { margin: 20px 0; white-space: pre-wrap; }
+.interview-prompt { margin: 24px 0; padding: 24px; border: 1px solid var(--border); border-left: 3px solid #bdcbbf; border-radius: 8px; background: #f7f9f6; }
+.structured-content h4 { margin: 24px 0 8px; font-size: 14px; color: var(--primary); }
+.structured-content h4:first-child { margin-top: 0; }
+.structured-content p { margin-bottom: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.structured-content p:last-child { margin-bottom: 0; }
+.structured-content ul, .structured-content ol { display: grid; gap: 8px; padding-left: 24px; margin: 12px 0 20px; }
+.structured-content code { font-family: 'Cascadia Code', Consolas, monospace; font-size: 13px; }
+.structured-content p > code, .structured-content li > code { padding: 2px 4px; border-radius: 4px; background: #eaf0e8; }
+.structured-content pre { margin: 16px 0; padding: 16px; overflow-x: auto; border: 1px solid var(--border); border-radius: 6px; background: #fff; line-height: 1.7; }
+.interview-review { margin-bottom: 24px; }
+.reviewed-question { margin-top: 20px; }
+.reviewed-question summary { cursor: pointer; color: var(--secondary); font-size: 14px; }
+.reviewed-question .structured-content { margin-top: 16px; }
+.sample-answer { margin-top: 24px; padding: 24px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+.sample-answer > .muted { margin-bottom: 20px; font-size: 13px; }
+.sample-answer-section + .sample-answer-section { margin-top: 24px; }
+.sample-answer-section > h4 { margin: 0 0 12px; font-size: 14px; color: var(--primary); }
+@media (max-width: 560px) { .interview-prompt, .sample-answer { padding: 16px; } }
 table { width: 100%; border-collapse: collapse; margin-bottom: 16px; text-align: start; font-size: 14px; }
 th, td { padding: 16px; border-bottom: 1px solid var(--border); }
 th { background: #f5f7f4; color: var(--secondary); font-size: 12px; font-weight: 500; white-space: nowrap; }

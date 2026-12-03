@@ -6,6 +6,8 @@ import './styles.css';
 import {DynamicTests} from './DynamicTests';
 import {InterviewAnswer} from './InterviewAnswer';
 import {waitForServer} from './serverStartup';
+import {StructuredContent} from './StructuredContent';
+import {AnswerExplanation} from './AnswerExplanation';
 
 const navigation = [
   ['overview', 'Overview', LayoutGrid], ['target', 'Resume & target', TargetIcon], ['skills', 'Skill gaps', ShieldCheck], ['coding', 'Coding', Code2],
@@ -153,7 +155,7 @@ function SkillGaps({user}: {user: User}) {
     {session && <Card title={`Skill verification · ${session.focus_skill}`}>
       {question ? <>
         <p role="status">Question {session.turns.length + 1} of {session.question_count ?? 3} · Skill status updates after completion</p>
-        <div className="tags"><Pill>{session.focus_skill}</Pill><Pill>{question.difficulty}</Pill></div><p className="skill-interview-question">{question.prompt}</p>
+        <div className="tags"><Pill>{session.focus_skill}</Pill><Pill>{question.difficulty}</Pill></div><StructuredContent text={question.prompt} className="interview-prompt"/>
         <form key={question.id} onSubmit={event => {const payload = values(event); void action.run(async () => {
           verification.setData(await api<Interview>(`/interviews/${session.id}/answer`, 'POST', {...payload, question_id: question.id}));
           skills.setData(await api<Gap[]>('/skill-gaps'));
@@ -161,8 +163,8 @@ function SkillGaps({user}: {user: User}) {
       </> : <><p className="score">{session.score}%</p><p>Verification complete · {session.score != null && session.score >= 70 ? 'Evidenced' : 'Needs practice'}. Your skill gaps and readiness report now reflect this assessment.</p>
         <button className="secondary" disabled={action.busy} onClick={() => void action.run(() => start(session.focus_skill!))}>Verify again</button></>}
     </Card>}
-    {question && session?.turns.at(-1) && <FeedbackCard feedback={session.turns.at(-1)!.feedback}/>}
-    {session && !question && session.turns.map((turn, index) => <details className="card" key={turn.question.id}><summary>Question {index + 1} feedback · {turn.feedback.score}%</summary><p>{turn.question.prompt}</p><p className="preserve">{turn.answer}</p><FeedbackCard feedback={turn.feedback}/></details>)}
+    {question && session?.turns.at(-1) && <InterviewReview turn={session.turns.at(-1)!} number={session.turns.length}/>}
+    {session && !question && session.turns.map((turn, index) => <details className="card" key={turn.question.id}><summary>Question {index + 1} feedback · {turn.feedback.score}%</summary><InterviewReview turn={turn} number={index + 1}/></details>)}
     <Card title="Your skills"><Gaps gaps={skills.data} busy={action.busy || skills.loading || verification.loading} onVerify={topic => void action.run(() => start(topic))}/>
       <div className="skill-gap-actions"><button className="secondary" disabled={action.busy} onClick={() => void action.run(async () => skills.setData(await api<Gap[]>('/skill-gaps')))}>Refresh skills</button>
       {user.resume && <button className="secondary" disabled={action.busy} onClick={() => void action.run(async () => skills.setData(await api<Gap[]>('/preparation/analyze', 'POST')))}>Reanalyze profile</button>}</div>
@@ -178,6 +180,20 @@ function FeedbackCard({feedback, catalog}: {feedback: Feedback; catalog?: Catalo
     {feedback.topics && <div className="tags">{Object.entries(feedback.topics).map(([topic, score]) => <Pill key={topic}>{topic} · {score}%</Pill>)}</div>}
     {feedback.results?.map(row => <p key={row.id}><strong>{row.topic} · {row.correct ? 'Correct' : 'Incorrect'}</strong><br/>{row.explanation} {catalog?.aptitude.find(item => item.id === row.id)?.choices[row.correct_choice]}</p>)}
   </Card>;
+}
+
+function InterviewReview({turn, number}: {turn: Interview['turns'][number]; number: number}) {
+  const feedback = turn.feedback;
+  return <section className="assessment-feedback interview-review" aria-label={`Question ${number} answer review`}>
+    <header className="assessment-feedback-header"><div><h4>Question {number} result</h4><p>{turn.question.topic} · Answer review</p></div><div className="assessment-feedback-score"><strong>{feedback.score}%</strong><span>Score</span></div></header>
+    <details className="reviewed-question"><summary>Question reviewed</summary><StructuredContent text={turn.question.prompt}/></details>
+    <div className="assessment-feedback-section"><h5>Your submitted answer</h5><p className="preserve">{turn.answer}</p></div>
+    <AnswerExplanation explanation={feedback.explanation} steps={feedback.steps}/>
+    {!!feedback.strengths?.length && <div className="assessment-feedback-section"><h5>What you did well</h5><List items={feedback.strengths}/></div>}
+    {!!feedback.improvements?.length && <div className="assessment-feedback-section"><h5>What to improve</h5><List items={feedback.improvements}/></div>}
+    {(feedback.sample_sections?.length || feedback.sample_answer) ? <div className="sample-answer"><h5>Sample answer</h5><p className="muted">A reference approach to compare with your response</p>
+      {feedback.sample_sections?.length ? feedback.sample_sections.map((section, index) => <section className="sample-answer-section" key={index}><h4>{section.title.replace(/:$/, '')}</h4><StructuredContent text={section.content}/></section>) : <StructuredContent text={feedback.sample_answer!}/>}</div> : null}
+  </section>;
 }
 
 function StudentGuidance({answer}: {answer: string}) {
@@ -278,14 +294,14 @@ function MockInterview() {
         <button disabled={action.busy} onClick={() => void action.run(async () => {setData(await api('/interviews','POST'));})}>{action.busy ? 'Starting…' : data ? 'Start another interview' : 'Start interview'}</button>
       </>}
       {question && <><div className="tags"><Pill>{question.topic}</Pill><Pill>{question.difficulty}</Pill></div>
-        <p>{question.prompt}</p>
+        <StructuredContent text={question.prompt} className="interview-prompt"/>
         <form key={question.id} onSubmit={event => {const payload = values(event); void action.run(async () => {
           const result = await api<Interview>(`/interviews/${data?.id}/answer`, 'POST', {...payload, question_id: question.id}); setData(result);
         });}}><InterviewAnswer key={question.id} busy={action.busy}/></form>
       </>}
     </Card>
-    {question && last && <FeedbackCard feedback={last.feedback}/>}
-    {!question && data?.turns.map(turn => <details className="card" key={turn.question.id}><summary>{turn.question.topic} · {turn.feedback.score}%</summary><p>{turn.question.prompt}</p><p>{turn.answer}</p><FeedbackCard feedback={turn.feedback}/></details>)}
+    {question && last && <InterviewReview turn={last} number={data?.turns.length ?? 1}/>}
+    {!question && data?.turns.map((turn, index) => <details className="card" key={turn.question.id}><summary>{turn.question.topic} · {turn.feedback.score}%</summary><InterviewReview turn={turn} number={index + 1}/></details>)}
   </>;
 }
 

@@ -60,6 +60,17 @@ class Feedback(BaseModel):
     explanation: str
 
 
+class AnswerSection(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+    content: str = Field(min_length=1, max_length=2000)
+
+
+class InterviewFeedback(Feedback):
+    steps: list[Annotated[str, Field(min_length=1, max_length=700)]] = Field(default_factory=list, max_length=8)
+    sample_answer: str = Field(default="", max_length=5000)
+    sample_sections: list[AnswerSection] = Field(min_length=2, max_length=6)
+
+
 class Question(BaseModel):
     prompt: str
     topic: str
@@ -166,7 +177,14 @@ def feedback(kind, data):
     instructions = {
         "coding": "Review the code statically for probable correctness, complexity and edge cases. Do not claim execution.",
         "communication": "Assess written clarity, organization, grammar and relevance against the prompt.",
-        "interview": "Assess answer accuracy, completeness and clarity against the prompt.",
+        "interview": "Assess answer accuracy, completeness and clarity against the prompt. "
+                     "Return steps as 3 to 5 short, separate feedback points explaining the assessment. "
+                     "Return sample_sections: a correct, self-contained reference answer split into 2 to 6 sections, "
+                     "each with a short title and content. Leave the legacy sample_answer field empty. "
+                     "For algorithm questions use Approach:, Worked example:, and Complexity:; put pseudocode "
+                     "in a fenced code block if useful. Use language-neutral pseudocode unless a language was requested. "
+                     "For conceptual questions use Key idea:, Explanation:, and Example: when appropriate. "
+                     "Do not claim code was executed. Keep the sample answer separate from feedback on the student's answer.",
     }
     def demo():
         answer = data["answer"].strip()
@@ -178,10 +196,16 @@ def feedback(kind, data):
         }
         signals = sum(word in answer.lower() for word in indicators[kind])
         score = min(96, 20 + min(terms, 45) + 7 * signals)
-        return dict(score=score, strengths=["Included relevant detail."] if score >= 50 else [],
+        result = dict(score=score, strengths=["Included relevant detail."] if score >= 50 else [],
                     improvements=["Explain your approach with a concrete example and discuss an edge case or outcome."],
                     explanation="Simulated rubric based on response detail and topic cues.")
-    return generate(Feedback, instructions[kind] + " Return a feedback object containing an integer score from 0 to 100, lists of strengths and improvements, and a short explanation.", data, demo)
+        if kind == "interview":
+            result.update(steps=["Review whether the answer addresses the question.", "Use a concrete example and explain trade-offs."],
+                          sample_answer=f"Demo answer outline:\nDefine {data.get('topic', 'the topic')}, describe an approach, work through an example, and explain relevant limitations. This is a simulated outline, not a live-model solution.",
+                          sample_sections=[{"title": "Demo answer outline", "content": f"Define {data.get('topic', 'the topic')}, explain the approach, and illustrate it with a concrete example."},
+                                           {"title": "Trade-offs and limitations", "content": "Discuss edge cases and relevant limitations. This is a simulated outline, not a live-model solution."}])
+        return result
+    return generate(InterviewFeedback if kind == "interview" else Feedback, instructions[kind] + " Return a feedback object containing an integer score from 0 to 100, lists of strengths and improvements, and a short explanation.", data, demo)
 
 
 class CoachState(TypedDict, total=False):
@@ -253,7 +277,12 @@ def next_question(payload):
             previous = payload["history"][-1]["question"]["topic"]
             prompt += f" Connect your answer to the previous topic, {previous}."
         return dict(topic=topic, prompt=prompt)
-    return generate(Question, "Ask one fresh mock interview question at the requested difficulty. Use the target, topic, and history. Ground the question in source excerpts when applicable. When focused_skill is supplied, assess only that skill and keep the topic exactly equal to it. Ask a different question on that skill rather than repeating an earlier question.", payload, demo)
+    return generate(Question, "Ask one fresh mock interview question at the requested difficulty. Use the target, topic, and history. Ground the question in source excerpts when applicable. When focused_skill is supplied, assess only that skill and keep the topic exactly equal to it. Ask a different question on that skill rather than repeating an earlier question. "
+                    "Format the prompt into short sections with headings on their own lines and blank lines between sections. "
+                    "For algorithm questions use Task:, Example 1:, Example 2:, Constraints:, and Follow-up: where applicable. "
+                    "Put Input:, Output:, and Explanation: on separate lines in examples and use one constraint per line. "
+                    "For conceptual questions use Question:, Context:, and What to cover: where appropriate. "
+                    "Do not invent unnecessary constraints, and do not include the solution or reference answer in the question.", payload, demo)
 
 
 def guidance(payload):
