@@ -111,6 +111,11 @@ nav button[aria-current]::before { position: absolute; left: 0; top: 10px; botto
 .result h3:first-child { margin-top: 0; }
 .capitalize { text-transform: capitalize; }
 .table-wrap { overflow-x: auto; }
+.target-skills-link { margin-top: 24px; padding: 20px 24px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+.target-skills-link p { margin-bottom: 12px; color: var(--secondary); }
+.skill-verify-button { white-space: nowrap; }
+.skill-gap-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+.skill-interview-question { margin: 20px 0; white-space: pre-wrap; }
 table { width: 100%; border-collapse: collapse; margin-bottom: 16px; text-align: start; font-size: 14px; }
 th, td { padding: 16px; border-bottom: 1px solid var(--border); }
 th { background: #f5f7f4; color: var(--secondary); font-size: 12px; font-weight: 500; white-space: nowrap; }

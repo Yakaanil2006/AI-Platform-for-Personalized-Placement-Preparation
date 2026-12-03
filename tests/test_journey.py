@@ -262,6 +262,67 @@ def test_duplicate_questions_are_replaced(monkeypatch):
         assert [question["prompt"] for question in result["questions"]] == ["First question", "Second question"]
 
 
+def test_focused_skill_interview_updates_evidence_after_completion(monkeypatch):
+    scores = iter([90, 70, 50, 40, 40, 40])
+    original = main.run
+    def evaluated(operation, payload):
+        if operation == "interview":
+            return {"score": next(scores), "explanation": "Assessed skill answer", "strengths": [], "improvements": ["Add an example."]}
+        if operation == "question" and payload.get("focused_skill"):
+            # The server must keep evidence attached to the selected skill even if the model labels it incorrectly.
+            return {"topic": "Other topic", "prompt": "Explain " + payload["focused_skill"] + " with an example."}
+        return original(operation, payload)
+    monkeypatch.setattr(main, "run", evaluated)
+    with TestClient(main.app) as client:
+        account(client, "skill-verification")
+        request(client, "POST", "/job-descriptions", json={"company": "Example", "role": "Engineer", "description": "Required: Python, SQL"})
+        normal = request(client, "POST", "/interviews", 201)
+        assert request(client, "GET", "/skill-gaps/verification") is None
+        focused = request(client, "POST", "/skill-gaps/verify", 201, json={"topic": "python"})
+        assert focused["focus_skill"] == "Python" and focused["question_count"] == 3
+        assert request(client, "GET", "/interviews/current")["id"] == normal["id"]
+        assert request(client, "GET", "/skill-gaps/verification")["id"] == focused["id"]
+        for index in range(3):
+            assert focused["question"]["topic"] == "Python"
+            payload = {"question_id": focused["question"]["id"], "answer": "A skill explanation."}
+            path = f"/interviews/{focused['id']}/answer"
+            focused = request(client, "POST", path, json=payload)
+            assert request(client, "POST", path, json=payload) == focused
+            gap = next(gap for gap in request(client, "GET", "/skill-gaps") if gap["topic"] == "Python")
+            if index < 2:
+                assert gap["score"] is None and gap["status"] == "unverified"
+        assert focused["question"] is None and focused["score"] == 70
+        assert gap["score"] == 70 and gap["status"] == "evidenced"
+        report = request(client, "GET", "/reports/latest")
+        components = {component["kind"]: component["score"] for component in report["components"]}
+        assert components["skill_coverage"] == 50 and components["interview"] is None
+        focused = request(client, "POST", "/skill-gaps/verify", 201, json={"topic": "Python"})
+        for _ in range(3):
+            focused = request(client, "POST", f"/interviews/{focused['id']}/answer",
+                              json={"question_id": focused["question"]["id"], "answer": "A weaker answer."})
+        gap = next(gap for gap in request(client, "GET", "/skill-gaps") if gap["topic"] == "Python")
+        assert gap["score"] == 40 and gap["status"] == "weak"
+
+
+def test_skill_verification_is_scoped_to_student_and_target():
+    with TestClient(main.app) as owner, TestClient(main.app) as other, TestClient(main.app) as senior:
+        account(owner, "skill-owner")
+        account(other, "skill-other")
+        account(senior, "skill-senior", "senior")
+        for client in (owner, other):
+            request(client, "POST", "/job-descriptions", json={"company": "Example", "role": "Engineer", "description": "Required: SQL"})
+        request(owner, "POST", "/skill-gaps/verify", 422, json={"topic": "Unlisted skill"})
+        request(senior, "POST", "/skill-gaps/verify", 403, json={"topic": "SQL"})
+        focused = request(owner, "POST", "/skill-gaps/verify", 201, json={"topic": "SQL"})
+        request(other, "GET", f"/interviews/{focused['id']}", 404)
+        request(other, "POST", f"/interviews/{focused['id']}/answer", 404,
+                json={"question_id": focused["question"]["id"], "answer": "Another student's answer."})
+        request(owner, "POST", "/job-descriptions", json={"company": "New company", "role": "New role", "description": "Required: Python"})
+        assert request(owner, "GET", "/skill-gaps/verification") is None
+        request(owner, "GET", f"/interviews/{focused['id']}", 404)
+        assert all(gap["score"] is None for gap in request(owner, "GET", "/skill-gaps"))
+
+
 def test_communication_repetition_uses_fallback_and_avoids_recent_tests(monkeypatch):
     from backend.communication_questions import TOPICS, fingerprint
     calls = []

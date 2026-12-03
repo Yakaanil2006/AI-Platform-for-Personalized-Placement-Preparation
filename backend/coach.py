@@ -253,7 +253,7 @@ def next_question(payload):
             previous = payload["history"][-1]["question"]["topic"]
             prompt += f" Connect your answer to the previous topic, {previous}."
         return dict(topic=topic, prompt=prompt)
-    return generate(Question, "Ask one fresh mock interview question at the requested difficulty. Use the target, topic, and history. Ground the question in source excerpts when applicable.", payload, demo)
+    return generate(Question, "Ask one fresh mock interview question at the requested difficulty. Use the target, topic, and history. Ground the question in source excerpts when applicable. When focused_skill is supplied, assess only that skill and keep the topic exactly equal to it. Ask a different question on that skill rather than repeating an earlier question.", payload, demo)
 
 
 def guidance(payload):

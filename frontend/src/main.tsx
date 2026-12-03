@@ -8,7 +8,7 @@ import {InterviewAnswer} from './InterviewAnswer';
 import {waitForServer} from './serverStartup';
 
 const navigation = [
-  ['overview', 'Overview', LayoutGrid], ['target', 'Resume & target', TargetIcon], ['coding', 'Coding', Code2],
+  ['overview', 'Overview', LayoutGrid], ['target', 'Resume & target', TargetIcon], ['skills', 'Skill gaps', ShieldCheck], ['coding', 'Coding', Code2],
   ['aptitude', 'Aptitude', ListChecks], ['communication', 'Communication', MessageSquareText],
   ['interview', 'Mock interview', AudioLines], ['experiences', 'Interview experiences', BookOpenText],
   ['roadmap', 'Learning roadmap', CalendarDays], ['report', 'Readiness report', ChartNoAxesCombined],
@@ -103,21 +103,19 @@ function Dashboard({user, navigate}: {user: User; navigate: (page: Page) => void
   </>;
 }
 
-function Gaps({gaps}: {gaps?: Gap[]}) {
+function Gaps({gaps, onVerify, busy = false}: {gaps?: Gap[]; onVerify?: (topic: string) => void; busy?: boolean}) {
   if (!gaps?.length) return <p className="muted">No skill requirements to compare yet.</p>;
-  return <div className="table-wrap"><table><thead><tr><th>Skill</th><th>Requirement</th><th>Evidence</th><th>Score</th></tr></thead>
-    <tbody>{gaps.map(gap => <tr key={gap.topic}><td>{gap.topic}</td><td>{gap.required ? 'Required' : 'Preferred'}</td><td><Pill>{gap.status}</Pill></td><td>{gap.score ?? '—'}</td></tr>)}</tbody></table></div>;
+  return <div className="table-wrap"><table><thead><tr><th>Skill</th><th>Requirement</th><th>Evidence</th><th>Score</th>{onVerify && <th>Verification</th>}</tr></thead>
+    <tbody>{gaps.map(gap => <tr key={gap.topic}><td>{gap.topic}</td><td>{gap.required ? 'Required' : 'Preferred'}</td><td><Pill>{gap.status}</Pill></td><td>{gap.score ?? '—'}</td>{onVerify && <td><button className="secondary skill-verify-button" disabled={busy} aria-label={`Verify ${gap.topic}`} onClick={() => onVerify(gap.topic)}>{gap.score == null ? 'Verify skill' : 'Verify again'}</button></td>}</tr>)}</tbody></table></div>;
 }
 
-function TargetSetup({user, refresh}: {user: User; refresh: () => Promise<void>}) {
-  const {data: gaps, setData, error, loading} = useLoad<Gap[]>(user.target?.id ? '/skill-gaps' : null);
+function TargetSetup({user, refresh, navigate}: {user: User; refresh: () => Promise<void>; navigate: (page: Page) => void}) {
   const upload = useAction();
   const target = useAction();
-  const analyze = useAction();
   return <><div className="columns">
     <Card title="Resume analysis"><form onSubmit={event => {
       event.preventDefault(); const form = new FormData(event.currentTarget);
-      void upload.run(async () => {await api('/resumes', 'POST', form); await refresh(); if (user.target?.id) setData(await api('/skill-gaps'));});
+      void upload.run(async () => {await api('/resumes', 'POST', form); await refresh();});
     }}>
       <label>Resume PDF<input type="file" name="file" accept="application/pdf,.pdf" required/></label>
       <p className="muted">Text-based PDF, up to 5 MB.</p><Alert text={upload.error}/>
@@ -135,9 +133,41 @@ function TargetSetup({user, refresh}: {user: User; refresh: () => Promise<void>}
       {user.target?.id && <p className="muted">Saving creates a new target with fresh preparation progress.</p>}
       <Alert text={target.error}/><button disabled={target.busy}>{target.busy ? 'Analyzing…' : 'Save target'}</button>
     </form>{user.target?.analysis && <div className="result"><h3>Responsibilities</h3><List items={user.target.analysis.responsibilities}/>{!user.target.analysis.responsibilities.length && <p className="muted">No responsibilities extracted.</p>}</div>}</Card>
-    </div><Card title="Skill gaps"><Alert text={error || analyze.error}/><Loading show={loading}/><Gaps gaps={gaps}/>
-      {user.resume && user.target?.id && <button className="secondary" disabled={analyze.busy} onClick={() => void analyze.run(async () => setData(await api('/preparation/analyze', 'POST')))}>{analyze.busy ? 'Analyzing…' : 'Reanalyze profile'}</button>}
-    </Card></>;
+    </div>{user.target?.id && <div className="target-skills-link"><p>Review your skill gaps and verify individual skills in a focused mock interview.</p><button className="secondary" onClick={() => navigate('skills')}>View skill gaps<ArrowUpRight aria-hidden="true"/></button></div>}</>;
+}
+
+function SkillGaps({user}: {user: User}) {
+  const skills = useLoad<Gap[]>('/skill-gaps');
+  const verification = useLoad<Interview | null>('/skill-gaps/verification');
+  const action = useAction();
+  const session = verification.data;
+  const question = session?.question;
+  async function start(topic: string) {
+    verification.setData(await api<Interview>('/skill-gaps/verify', 'POST', {topic}));
+    window.scrollTo(0, 0);
+  }
+  return <>
+    <p className="muted">Choose a skill to verify with a three-question mock interview. Type or speak your answers. Once complete, the average score updates that skill: 70% or higher is evidenced; below 70% needs practice.</p>
+    <Alert text={skills.error || verification.error || action.error}/>
+    <Loading show={skills.loading || verification.loading}/>
+    {session && <Card title={`Skill verification · ${session.focus_skill}`}>
+      {question ? <>
+        <p role="status">Question {session.turns.length + 1} of {session.question_count ?? 3} · Skill status updates after completion</p>
+        <div className="tags"><Pill>{session.focus_skill}</Pill><Pill>{question.difficulty}</Pill></div><p className="skill-interview-question">{question.prompt}</p>
+        <form key={question.id} onSubmit={event => {const payload = values(event); void action.run(async () => {
+          verification.setData(await api<Interview>(`/interviews/${session.id}/answer`, 'POST', {...payload, question_id: question.id}));
+          skills.setData(await api<Gap[]>('/skill-gaps'));
+        });}}><InterviewAnswer key={question.id} busy={action.busy}/></form>
+      </> : <><p className="score">{session.score}%</p><p>Verification complete · {session.score != null && session.score >= 70 ? 'Evidenced' : 'Needs practice'}. Your skill gaps and readiness report now reflect this assessment.</p>
+        <button className="secondary" disabled={action.busy} onClick={() => void action.run(() => start(session.focus_skill!))}>Verify again</button></>}
+    </Card>}
+    {question && session?.turns.at(-1) && <FeedbackCard feedback={session.turns.at(-1)!.feedback}/>}
+    {session && !question && session.turns.map((turn, index) => <details className="card" key={turn.question.id}><summary>Question {index + 1} feedback · {turn.feedback.score}%</summary><p>{turn.question.prompt}</p><p className="preserve">{turn.answer}</p><FeedbackCard feedback={turn.feedback}/></details>)}
+    <Card title="Your skills"><Gaps gaps={skills.data} busy={action.busy || skills.loading || verification.loading} onVerify={topic => void action.run(() => start(topic))}/>
+      <div className="skill-gap-actions"><button className="secondary" disabled={action.busy} onClick={() => void action.run(async () => skills.setData(await api<Gap[]>('/skill-gaps')))}>Refresh skills</button>
+      {user.resume && <button className="secondary" disabled={action.busy} onClick={() => void action.run(async () => skills.setData(await api<Gap[]>('/preparation/analyze', 'POST')))}>Reanalyze profile</button>}</div>
+    </Card>
+  </>;
 }
 
 function FeedbackCard({feedback, catalog}: {feedback: Feedback; catalog?: Catalog}) {
@@ -332,13 +362,14 @@ function App() {
   const actual = user.role === 'student' || page === 'profile' ? page : 'experiences';
   const nav = user.role === 'student' ? navigation : navigation.filter(([key]) => key === 'experiences' || key === 'profile');
   const title = ['moderator', 'administrator'].includes(user.role) && actual === 'experiences' ? 'Experience review' : navigation.find(([key]) => key === actual)?.[1];
-  const needsTarget = ['coding', 'aptitude', 'communication', 'interview', 'roadmap', 'report'].includes(actual);
+  const needsTarget = ['skills', 'coding', 'aptitude', 'communication', 'interview', 'roadmap', 'report'].includes(actual);
   const refresh = async () => setUser(await api<User>('/profile'));
   let body: ReactNode;
   if (needsTarget && !user.target?.id) body = <Card title="Add your target job"><p>Choose a company and role and add its job description to start this activity.</p><button onClick={() => navigate('target')}>Set up your target</button></Card>;
   else switch (actual) {
     case 'overview': body = <Dashboard user={user} navigate={navigate}/>; break;
-    case 'target': body = <TargetSetup user={user} refresh={refresh}/>; break;
+    case 'target': body = <TargetSetup user={user} refresh={refresh} navigate={navigate}/>; break;
+    case 'skills': body = <SkillGaps user={user}/>; break;
     case 'coding': case 'aptitude': case 'communication': body = <DynamicTests key={actual} kind={actual}/>; break;
     case 'interview': body = <MockInterview/>; break;
     case 'experiences': body = <Experiences user={user}/>; break;

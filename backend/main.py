@@ -21,7 +21,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from .coach import index_experience, retrieve, skill_gaps, workflow
 from .content import APTITUDE, CODING, COMMUNICATION, SAMPLE
-from .db import Base, DEMO, Experience, Login, Record, Session, User, engine
+from .db import Base, DEMO, Experience, Login, Record, Session, User, engine, now
 
 COOKIE = "placement_session"
 LIFETIME = 60 * 60 * 24 * 7
@@ -252,10 +252,18 @@ def attempts(db, user):
 
 
 def gaps(db, user):
-    evidence = attempts(db, user)
-    for interview in rows(db, user, "interview"):
-        evidence.append({"topics": {turn["question"]["topic"]: turn["feedback"]["score"]
-                                    for turn in reversed(interview.data["turns"])}})
+    evidence = []
+    records = sorted(rows(db, user, "assessment") + rows(db, user, "interview"),
+                     key=lambda record: record.data.get("evidence_at", record.created), reverse=True)
+    for record in records:
+        if record.kind == "assessment":
+            evidence.append(record.data)
+        elif record.data.get("focus_skill"):
+            if record.data["score"] is not None:
+                evidence.append({"topics": {record.data["focus_skill"]: record.data["score"]}})
+        else:
+            evidence.append({"topics": {turn["question"]["topic"]: turn["feedback"]["score"]
+                                        for turn in reversed(record.data["turns"])}})
     return skill_gaps(user.resume.get("analysis", {}), user.target.get("analysis", {}), evidence)
 
 
@@ -425,17 +433,20 @@ def review_experience(experience_id: str, data: Review, db: Db, user: CurrentUse
     return experience_view(exp)
 
 
-def question(db, user, difficulty, history):
+def question(db, user, difficulty, history, focus_skill=None):
     target = user.target
     gap_topics = [row["topic"] for row in gaps(db, user) if row["status"] != "evidenced"]
     topics = list(dict.fromkeys(gap_topics + target["analysis"]["required"] + ["Problem solving", "Projects", "Teamwork"]))
     asked = {turn["question"]["topic"] for turn in history}
-    topic = next((value for value in topics if value not in asked), topics[len(history) % len(topics)])
+    topic = focus_skill or next((value for value in topics if value not in asked), topics[len(history) % len(topics)])
     sources = retrieve(db, target["company"], target["role"], topic)
     history_context = [{"question": turn["question"], "score": turn["feedback"]["score"],
                         "improvements": turn["feedback"]["improvements"]} for turn in history]
     result = run("question", {"target": {"company": target["company"], "role": target["role"]},
-                              "topic": topic, "difficulty": difficulty, "history": history_context, "sources": sources})
+                              "topic": topic, "difficulty": difficulty, "history": history_context, "sources": sources,
+                              "focused_skill": focus_skill})
+    if focus_skill:
+        result["topic"] = focus_skill
     return dict(**result, id=uuid4().hex, difficulty=difficulty, sources=sources)
 
 
@@ -454,8 +465,35 @@ def interview_record(db, user, interview_id):
 @app.get("/api/interviews/current")
 def current_interview(db: Db, user: CurrentUser):
     job(user)
-    sessions = rows(db, user, "interview")
+    sessions = [record for record in rows(db, user, "interview") if not record.data.get("focus_skill")]
     return interview_view(sessions[0]) if sessions else None
+
+
+class SkillVerification(Input):
+    topic: Short
+
+
+@app.get("/api/skill-gaps/verification")
+def current_skill_verification(db: Db, user: CurrentUser):
+    require_role(user, "student")
+    job(user)
+    sessions = [record for record in rows(db, user, "interview") if record.data.get("focus_skill")]
+    return interview_view(sessions[0]) if sessions else None
+
+
+@app.post("/api/skill-gaps/verify", status_code=201)
+def start_skill_verification(data: SkillVerification, db: Db, user: CurrentUser):
+    require_role(user, "student")
+    target = job(user)
+    selected = next((gap["topic"] for gap in gaps(db, user) if gap["topic"].casefold() == data.topic.casefold()), None)
+    if selected is None:
+        raise HTTPException(422, "Choose a skill listed for your current target job.")
+    record = Record(user_id=user.id, target_id=target["id"], kind="interview",
+                    data=dict(focus_skill=selected, question_count=3,
+                              question=question(db, user, "medium", [], selected), turns=[], score=None))
+    db.add(record)
+    db.commit()
+    return interview_view(record)
 
 
 @app.post("/api/interviews", status_code=201)
@@ -488,9 +526,12 @@ def answer_interview(interview_id: str, data: InterviewAnswer, db: Db, user: Cur
     level = ["easy", "medium", "hard"]
     step = 1 if feedback["score"] >= 80 else -1 if feedback["score"] < 50 else 0
     difficulty = level[max(0, min(2, level.index(current["difficulty"]) + step))]
-    finished = len(turns) == 5
-    record.data = dict(question=None if finished else question(db, user, difficulty, turns),
-                       turns=turns, score=round(sum(turn["feedback"]["score"] for turn in turns) / 5, 1) if finished else None)
+    count = record.data.get("question_count", 5)
+    focus = record.data.get("focus_skill")
+    finished = len(turns) == count
+    record.data = {**record.data, "question": None if finished else question(db, user, difficulty, turns, focus),
+                   "turns": turns, "score": round(sum(turn["feedback"]["score"] for turn in turns) / count, 1) if finished else None,
+                   "evidence_at": now()}
     db.commit()
     return interview_view(record)
 
@@ -505,7 +546,8 @@ def readiness(db, user):
     latest = {kind: next((attempt for attempt in history if attempt["kind"] == kind), None)
               for kind in ("coding", "aptitude", "communication")}
     scores = {kind: attempt["score"] if attempt else None for kind, attempt in latest.items()}
-    scores["interview"] = next((r.data["score"] for r in rows(db, user, "interview") if r.data["score"] is not None), None)
+    scores["interview"] = next((r.data["score"] for r in rows(db, user, "interview")
+                                if r.data["score"] is not None and not r.data.get("focus_skill")), None)
     scores["skill_coverage"] = round(100 * sum(row["status"] == "evidenced" for row in required) / len(required), 1) if required else None
     existing = sum(score is not None for score in scores.values())
     overall = round(sum(scores[key] * weight / 100 for key, weight in WEIGHTS.items()), 2) if existing == len(WEIGHTS) else None

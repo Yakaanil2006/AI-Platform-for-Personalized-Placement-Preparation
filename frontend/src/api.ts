@@ -8,7 +8,7 @@ export type Source = {id: string; title: string; excerpt: string; sample: boolea
 export type Experience = {id: string; title: string; company: string; role: string; process: string; rounds: string[]; questions: string[]; topics: string[]; difficulty: string; tips: string; sample: boolean; status: string};
 export type SearchResult = {answer: string; sources: Source[]; citations: number[]; public_fallback?: boolean; public_search_enabled?: boolean};
 export type Question = {id: string; prompt: string; topic: string; difficulty: string; sources: Source[]};
-export type Interview = {id: string; question: Question | null; turns: {question: Question; answer: string; feedback: Feedback}[]; score: number | null};
+export type Interview = {id: string; question: Question | null; turns: {question: Question; answer: string; feedback: Feedback}[]; score: number | null; focus_skill?: string; question_count?: number};
 export type Roadmap = {tasks: {id: string; week: number; topic: string; activity: string; outcome: string; completed: boolean}[]};
 export type Report = {score: number | null; coverage: number; components: {kind: string; score: number | null; weight: number}[]; gaps: Gap[]; evidence: Feedback[]};
 
