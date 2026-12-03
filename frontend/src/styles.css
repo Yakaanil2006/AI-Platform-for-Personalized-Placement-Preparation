@@ -133,6 +133,20 @@ tbody tr:hover { background: #fafbf9; }
 .answer-explanation li::marker { color: var(--primary); font-weight: 500; }
 .answer-explanation p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .answer-explanation .answer-conclusion { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+.assessment-feedback { margin-top: 24px; padding: 24px; border: 1px solid #c9d8ce; border-left: 4px solid var(--primary); border-radius: 12px; background: #f7faf7; }
+.assessment-feedback-header { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding-bottom: 20px; border-bottom: 1px solid var(--border); }
+.assessment-feedback-header h4 { margin: 0 0 4px; color: var(--primary); font-size: 20px; }
+.assessment-feedback-header p { margin: 0; color: var(--secondary); font-size: 13px; }
+.assessment-feedback-score { display: grid; gap: 4px; text-align: end; flex-shrink: 0; }
+.assessment-feedback-score strong { color: var(--primary); font-size: 32px; line-height: 1.2; font-weight: 500; font-variant-numeric: tabular-nums; }
+.assessment-feedback-score span { color: var(--muted); font-size: 12px; }
+.assessment-feedback-section, .assessment-answer-review { margin-top: 24px; }
+.assessment-feedback h5 { margin: 0 0 12px; font-size: 14px; font-weight: 500; color: var(--primary); }
+.assessment-feedback-section p, .assessment-answer-review p { margin-bottom: 12px; }
+.assessment-feedback ul { display: grid; gap: 12px; margin: 0; padding-left: 20px; }
+.assessment-feedback > button { margin-top: 24px; }
+.assessment-feedback .answer-explanation { padding: 20px 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; }
+@media (max-width: 560px) { .assessment-feedback { padding: 20px 16px; } .assessment-feedback-header { gap: 12px; } .assessment-feedback-header h4 { font-size: 18px; } .assessment-feedback-score strong { font-size: 28px; } }
 .task { display: flex; align-items: flex-start; gap: 12px; padding: 16px 0; border-top: 1px solid var(--border); }
 .task input { margin-top: 4px; }
 .task:has(input:checked) > span { color: var(--muted); }

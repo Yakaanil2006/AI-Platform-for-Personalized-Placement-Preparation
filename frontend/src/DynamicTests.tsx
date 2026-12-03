@@ -57,13 +57,17 @@ export function DynamicTests({kind}: {kind: 'coding' | 'aptitude' | 'communicati
       {current.questions.map((question, index) => {
         const result = current.results[question.id];
         return <section className="result" key={question.id}><h3>Question {index + 1} · {question.topic}</h3><>{kind === 'coding' ? <CodingPrompt prompt={question.prompt}/> : <p className="preserve">{question.prompt}</p>}</>
-          {result ? <><strong>{result.score}%</strong>{kind === 'aptitude' ? <AnswerExplanation explanation={result.explanation} steps={result.steps}/> : <p className="preserve">{result.explanation}</p>}
-            {result.correct_choice != null && <><p><strong>Your answer:</strong> {result.selected_choice != null ? `${String.fromCharCode(65 + result.selected_choice)}. ${question.choices[result.selected_choice]}` : 'Not recorded for this older attempt.'}</p>
+          {result ? <section className="assessment-feedback" aria-label={`Assessment result for question ${index + 1}`}>
+            <header className="assessment-feedback-header"><div><h4>Assessment result</h4><p>Feedback on your answer</p></div><div className="assessment-feedback-score"><strong>{result.score}%</strong><span>Score</span></div></header>
+            {kind === 'aptitude' ? <AnswerExplanation explanation={result.explanation} steps={result.steps}/> : <div className="assessment-feedback-section"><h5>Evaluation explanation</h5><p className="preserve">{result.explanation}</p></div>}
+            {result.correct_choice != null && <div className="assessment-answer-review"><h5>Answer review</h5><p><strong>Your answer:</strong> {result.selected_choice != null ? `${String.fromCharCode(65 + result.selected_choice)}. ${question.choices[result.selected_choice]}` : 'Not recorded for this older attempt.'}</p>
               <p><strong>Correct answer:</strong> {String.fromCharCode(65 + result.correct_choice)}. {question.choices[result.correct_choice]}</p>
-              <p>{result.selected_choice != null ? result.selected_choice === result.correct_choice ? 'Your selection is correct.' : 'Your selection is incorrect.' : ''}</p></>}
+              <p>{result.selected_choice != null ? result.selected_choice === result.correct_choice ? 'Your selection is correct.' : 'Your selection is incorrect.' : ''}</p></div>}
+            {!!result.strengths?.length && <div className="assessment-feedback-section"><h5>What you did well</h5><ul>{result.strengths.map((text, i) => <li key={i}>{text}</li>)}</ul></div>}
+            {!!result.improvements?.length && <div className="assessment-feedback-section"><h5>Suggestions to improve</h5><ul>{result.improvements.map((text, i) => <li key={i}>{text}</li>)}</ul></div>}
             {kind === 'aptitude' && result.selected_choice != null && <button className="secondary" disabled={busy}
               onClick={() => void run(async () => update(await api<Test>('/tests/' + current.id + '/questions/' + question.id + '/recheck', 'POST')))}>{busy ? 'Analyzing…' : 'Re-evaluate answer'}</button>}
-            {result.improvements?.map((text, i) => <p key={i}>{text}</p>)}</> :
+            </section> :
           <form onSubmit={event => {
             event.preventDefault();
             const fields = Object.fromEntries(new FormData(event.currentTarget));
