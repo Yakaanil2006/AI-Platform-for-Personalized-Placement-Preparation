@@ -262,6 +262,62 @@ def test_duplicate_questions_are_replaced(monkeypatch):
         assert [question["prompt"] for question in result["questions"]] == ["First question", "Second question"]
 
 
+def test_communication_repetition_uses_fallback_and_avoids_recent_tests(monkeypatch):
+    from backend.communication_questions import TOPICS, fingerprint
+    calls = []
+    def repetitive(schema, instruction, payload, demo):
+        calls.append(payload)
+        return {"questions": [{"topic": "Communication", "prompt": "Write a job application email.", "choices": [], "correct": None, "explanation": ""}] * payload["count"]}
+    with TestClient(main.app) as client:
+        account(client, "communication-fallback")
+        request(client, "POST", "/job-descriptions", json={"company": "Example", "role": "Engineer", "description": "Required: Python"})
+        monkeypatch.setattr(coach, "generate", repetitive)
+        first = request(client, "POST", "/tests", 201, json={"kind": "communication", "count": 50})
+        second = request(client, "POST", "/tests", 201, json={"kind": "communication", "count": 50})
+        assert len(first["questions"]) == len(second["questions"]) == 50
+        first_prompts = {fingerprint(q["prompt"]) for q in first["questions"]}
+        second_prompts = {fingerprint(q["prompt"]) for q in second["questions"]}
+        assert len(first_prompts) == len(second_prompts) == 50
+        assert first_prompts.isdisjoint(second_prompts)
+        assert {q["topic"] for q in second["questions"]} == set(TOPICS)
+        assert len(calls) <= 4
+        assert all(call["scenarios"] and call["count"] <= 5 for call in calls)
+        # The fallback is a question, not a saved model answer or completed result.
+        assert second["results"] == {} and not second["complete"]
+
+
+def test_communication_provider_outage_and_topic_rotation():
+    from backend.communication_questions import TOPICS, build_questions
+    from types import SimpleNamespace
+    target = {"company": "Example", "role": "Engineer"}
+    def unavailable(*args):
+        raise main.HTTPException(503, "Provider unavailable")
+    questions = build_questions(15, target, [], unavailable, main.QuestionBatch)
+    assert len(questions) == 15
+    assert all("Practice scenario:" in q["prompt"] for q in questions)
+    assert len({q["id"] for q in questions}) == 15
+    history = []
+    topics = []
+    for _ in TOPICS:
+        generated = build_questions(1, target, history, lambda schema, instruction, payload, demo: demo(), main.QuestionBatch)
+        topics.append(generated[0]["topic"])
+        history.insert(0, SimpleNamespace(data={"kind": "communication", "questions": generated}))
+    assert topics == list(TOPICS)
+
+
+def test_communication_recent_window_allows_older_questions_again():
+    from types import SimpleNamespace
+    from backend.communication_questions import RECENT_LIMIT, build_questions
+    previous = [{"prompt": f"Describe communication scenario {index}.", "topic": "Communication"} for index in range(RECENT_LIMIT + 1)]
+    history = [SimpleNamespace(data={"kind": "communication", "questions": previous})]
+    def generated(schema, instruction, payload, demo):
+        assert len(payload["previous_prompts"]) == RECENT_LIMIT
+        assert previous[-1]["prompt"] not in payload["previous_prompts"]
+        return {"questions": [{**previous[-1], "choices": [], "correct": None, "explanation": ""}]}
+    result = build_questions(1, {"company": "Example", "role": "Engineer"}, history, generated, main.QuestionBatch)
+    assert result[0]["prompt"] == previous[-1]["prompt"]
+
+
 def test_aptitude_verification_replaces_invalid_options_and_corrects_key(monkeypatch):
     generation_calls = []
     def generated(schema, instruction, payload, demo):

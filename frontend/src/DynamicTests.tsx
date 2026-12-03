@@ -48,7 +48,7 @@ export function DynamicTests({kind}: {kind: 'coding' | 'aptitude' | 'communicati
           </select></label>
         </>}
         <button disabled={busy}>{busy ? 'Working…' : 'Generate new test'}</button>
-      </form><p className="muted">{kind === 'aptitude' ? 'Choose 1–50 fresh quantitative, verbal, and logical reasoning questions. General practice progresses from easy to hard or uses your chosen difficulty.' : 'Choose 1–50 questions. Each new test generates a fresh set for your target role.'}</p>
+      </form><p className="muted">{kind === 'aptitude' ? 'Choose 1–50 fresh quantitative, verbal, and logical reasoning questions. General practice progresses from easy to hard or uses your chosen difficulty.' : kind === 'communication' ? 'Choose 1–50 questions across emails, introductions, project explanations, teamwork, client communication, and presentations. Recent questions are avoided, with practice scenarios available if AI generation repeats.' : 'Choose 1–50 questions. Each new test generates a fresh set for your target role.'}</p>
     </section>
     {error && <p className="error" role="alert">{error}</p>}
     {current && <section className="card"><h2>{current.questions.length}-question test{current.language ? " · " + current.language : ""}</h2>

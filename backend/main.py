@@ -689,6 +689,10 @@ def create_test(payload: TestRequest, db: Db, user: CurrentUser):
     from .coach import generate
     target = job(user)
     prior = rows(db, user, "test")
+    if payload.kind == "communication":
+        from .communication_questions import build_questions
+        questions = build_questions(payload.count, target, prior, generate, QuestionBatch)
+        return save_generated_test(db, user, target, payload, questions)
     excluded = [question["prompt"] for test in prior for question in test.data["questions"]]
     def demo():
         questions = []
@@ -742,6 +746,10 @@ def create_test(payload: TestRequest, db: Db, user: CurrentUser):
             questions.append(question)
             if len(questions) == payload.count:
                 break
+    return save_generated_test(db, user, target, payload, questions)
+
+
+def save_generated_test(db, user, target, payload, questions):
     record = Record(user_id=user.id, target_id=target["id"], kind="test",
                     data={"kind": payload.kind, "aptitude_mode": payload.aptitude_mode, "difficulty": payload.difficulty, "language": payload.language if payload.kind == "coding" else None, "questions": questions, "results": {}})
     db.add(record)
