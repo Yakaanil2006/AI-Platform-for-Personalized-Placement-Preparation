@@ -414,25 +414,72 @@ def test_communication_recent_window_allows_older_questions_again():
     assert result[0]["prompt"] == previous[-1]["prompt"]
 
 
+def test_aptitude_uses_only_supplied_syllabus_and_varies_questions():
+    from backend.aptitude_syllabus import SYLLABUS, TOPIC_SECTION, fingerprint
+    with TestClient(main.app) as client:
+        account(client, "syllabus-practice")
+        request(client, "POST", "/job-descriptions", json={"company": "Example", "role": "Engineer", "description": "Required: Python"})
+        sections = request(client, "GET", "/aptitude/syllabus")
+        assert [section["section"] for section in sections] == ["Verbal Aptitude", "Quantitative Aptitude", "Analytical Aptitude"]
+        assert {topic for section in sections for topic in section["topics"]} == set(TOPIC_SECTION)
+        previous = set()
+        for mode in ("general", "target"):
+            test = request(client, "POST", "/tests", 201, json={"kind": "aptitude", "count": 12, "aptitude_mode": mode})
+            assert len(test["questions"]) == 12
+            assert {q["section"] for q in test["questions"]} == set(SYLLABUS)
+            assert all(q["topic"] in SYLLABUS[q["section"]] for q in test["questions"])
+            prompts = {fingerprint(q["prompt"]) for q in test["questions"]}
+            assert len(prompts) == 12 and prompts.isdisjoint(previous)
+            previous |= prompts
+
+
+def test_off_syllabus_labels_and_content_are_replaced(monkeypatch):
+    generation_calls = []
+    def generate(schema, instruction, payload, demo):
+        if schema is main.QuestionBatch:
+            generation_calls.append(payload)
+            assert payload["syllabus"] == main.SYLLABUS
+            if len(generation_calls) == 1:
+                return {"questions": [{"topic": "Operating Systems", "prompt": "What is virtual memory?", "choices": ["A", "B", "C", "D"], "correct": 0, "explanation": "Technical knowledge"}]}
+            batch = demo()
+            if len(generation_calls) == 2:
+                batch["questions"][0]["prompt"] = "What is virtual memory?"
+            return batch
+        assert schema is main.AptitudeChecks
+        return {"checks": [{"index": i, "valid": True, "in_syllabus": q["prompt"] != "What is virtual memory?", "correct": 2, "explanation": "Checked syllabus and answer."}
+                           for i, q in enumerate(payload["questions"])]}
+    with TestClient(main.app) as client:
+        account(client, "syllabus-filter")
+        request(client, "POST", "/job-descriptions", json={"company": "Example", "role": "Engineer", "description": "Required: Python"})
+        monkeypatch.setattr(coach, "generate", generate)
+        result = request(client, "POST", "/tests", 201, json={"kind": "aptitude", "count": 3, "aptitude_mode": "target"})
+        assert [call["count"] for call in generation_calls] == [3, 3, 1]
+        assert len(result["questions"]) == 3
+        assert {q["section"] for q in result["questions"]} == set(main.SYLLABUS)
+        assert all("virtual memory" not in q["prompt"] and q["topic"] != "Operating Systems" for q in result["questions"])
+        assert generation_calls[0]["target"] == {"company": "Example", "role": "Engineer"}
+
+
 def test_aptitude_verification_replaces_invalid_options_and_corrects_key(monkeypatch):
     generation_calls = []
     def generated(schema, instruction, payload, demo):
         if schema is main.AptitudeEvaluation:
-            return {"valid": True, "correct_answer": "75 km/h", "explanation": "Total distance = 300 km; time = 4 hours; average speed = 75 km/h."}
+            return {"valid": True, "correct_answer": "75", "explanation": "The sum is 300; the arithmetic mean is 300/4 = 75."}
         if schema is main.QuestionBatch:
             generation_calls.append(payload)
-            return {"questions": [{"topic": "Quantitative", "prompt": "A train travels 120 km at 60 km/h and 180 km at 90 km/h. What is its average speed?",
-                "choices": ["72 km/h", "70 km/h", "80 km/h", "90 km/h"] if len(generation_calls) == 1 else ["72 km/h", "70 km/h", "75 km/h", "90 km/h"],
+            return {"questions": [{"topic": "Elementary statistics and probability", "prompt": "What is the arithmetic mean of 60, 60, 90 and 90?",
+                "choices": ["72", "70", "80", "90"] if len(generation_calls) == 1 else ["72", "70", "75", "90"],
                 "correct": 0, "explanation": "Incorrect draft key."}]}
         assert schema is main.AptitudeChecks
         assert "correct" not in payload["questions"][0] and "explanation" not in payload["questions"][0]
-        valid = "75 km/h" in payload["questions"][0]["choices"]
-        return {"checks": [{"index": 0, "valid": valid, "correct": 2 if valid else None,
-                            "explanation": "Total distance is 300 km. Total time is 120/60 + 180/90 = 4 hours. Average speed = 300/4 = 75 km/h."}]}
+        valid = "75" in payload["questions"][0]["choices"]
+        return {"checks": [{"index": 0, "valid": valid, "in_syllabus": True, "correct": 2 if valid else None,
+                            "explanation": "The total is 300; divide by 4 to get 75."}]}
     with TestClient(main.app) as client:
         account(client, "verified-aptitude")
         request(client, "POST", "/job-descriptions", json={"company": "Example", "role": "Engineer", "description": "Required: Python"})
         monkeypatch.setattr(coach, "generate", generated)
+        monkeypatch.setattr(main, "plan_topics", lambda count, *args: [{"topic": "Elementary statistics and probability"}] * count)
         test = request(client, "POST", "/tests", 201, json={"kind": "aptitude", "count": 1})
         assert len(generation_calls) == 2
         question = test["questions"][0]
@@ -443,7 +490,7 @@ def test_aptitude_verification_replaces_invalid_options_and_corrects_key(monkeyp
         feedback = result["results"][question["id"]]
         assert feedback["score"] == 100
         assert feedback["selected_choice"] == feedback["correct_choice"] == 2
-        assert "75 km/h" in feedback["explanation"]
+        assert "75" in feedback["explanation"]
         assert request(client, "POST", path, json={"answers": {question["id"]: 0}}) == result
 
 

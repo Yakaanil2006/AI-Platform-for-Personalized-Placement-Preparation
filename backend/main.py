@@ -3,6 +3,7 @@ import io
 import os
 import secrets
 import time
+from collections import Counter
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
@@ -20,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from .coach import index_experience, retrieve, skill_gaps, workflow
+from .aptitude_syllabus import SYLLABUS, TOPIC_SECTION, canonical_topic, demo_question, fingerprint as aptitude_fingerprint, plan_topics
 from .content import APTITUDE, CODING, COMMUNICATION, SAMPLE
 from .db import Base, DEMO, Experience, Login, Record, Session, User, engine, now
 
@@ -636,6 +638,7 @@ class QuestionBatch(Input):
 class AptitudeCheck(Input):
     index: int = Field(ge=0, le=4)
     valid: bool
+    in_syllabus: bool
     correct: int | None = Field(default=None, ge=0, le=3)
     explanation: str = Field(min_length=1, max_length=2000)
 
@@ -692,19 +695,21 @@ def verify_aptitude(questions):
     result = generate(AptitudeChecks,
         "Independently solve each aptitude question from its prompt and choices. Do not assume an answer key. "
         "Check arithmetic, units, grammar and assumptions. Return one check per zero-based question index. "
+        "Also check the actual content against the supplied syllabus and its assigned topic, not just the topic label. "
+        "Set in_syllabus=false for anything outside those topics, including technical/job-knowledge questions. "
         "Set valid=true only if the prompt is unambiguous and exactly one choice is correct. "
         "If the computed answer is absent or multiple choices are correct, set valid=false and correct=null. "
         "For valid questions return the zero-based correct choice and a worked explanation that ends with "
         "that exact choice text. Never choose the nearest number or force an incorrect option.",
-        {"questions": [{"index": i, "prompt": q["prompt"], "choices": q["choices"]} for i, q in enumerate(questions)]},
-        lambda: {"checks": [{"index": i, "valid": True, "correct": q["correct"], "explanation": q["explanation"]} for i, q in enumerate(questions)]})
+        {"syllabus": SYLLABUS, "questions": [{"index": i, "topic": q["topic"], "prompt": q["prompt"], "choices": q["choices"]} for i, q in enumerate(questions)]},
+        lambda: {"checks": [{"index": i, "valid": True, "in_syllabus": True, "correct": q["correct"], "explanation": q["explanation"]} for i, q in enumerate(questions)]})
     checks = result["checks"]
     if len(checks) != len(questions) or {c["index"] for c in checks} != set(range(len(questions))):
         raise HTTPException(503, "Answer verification was incomplete. Please retry.")
     verified = []
     for check in sorted(checks, key=lambda c: c["index"]):
         question = questions[check["index"]]
-        if check["valid"] and check["correct"] is not None:
+        if check["valid"] and check["in_syllabus"] and check["correct"] is not None:
             verified.append({**question, "correct": check["correct"], "explanation": check["explanation"], "answer_verified": True})
     return verified
 
@@ -726,6 +731,11 @@ def test_view(record):
             "results": data["results"], "complete": len(data["results"]) == len(data["questions"])}
 
 
+@app.get("/api/aptitude/syllabus")
+def aptitude_syllabus(user: CurrentUser):
+    return [{"section": section, "topics": list(topics)} for section, topics in SYLLABUS.items()]
+
+
 @app.post("/api/tests", status_code=201)
 def create_test(payload: TestRequest, db: Db, user: CurrentUser):
     from .coach import generate
@@ -735,50 +745,63 @@ def create_test(payload: TestRequest, db: Db, user: CurrentUser):
         from .communication_questions import build_questions
         questions = build_questions(payload.count, target, prior, generate, QuestionBatch)
         return save_generated_test(db, user, target, payload, questions)
-    excluded = [question["prompt"] for test in prior for question in test.data["questions"]]
+    aptitude_history = [question for test in prior if test.data["kind"] == "aptitude" for question in test.data["questions"]]
+    excluded = ([question["prompt"] for question in aptitude_history[:200]] if payload.kind == "aptitude" else
+                [question["prompt"] for test in prior for question in test.data["questions"]])
+    topic_plan = []
     def demo():
+        if payload.kind == "aptitude":
+            return {"questions": [demo_question(spec) for spec in topic_plan]}
         questions = []
         for index in range(payload.count):
             token = secrets.randbelow(9000) + 1000
-            if payload.kind == "aptitude":
-                questions.append(dict(topic="Quantitative", prompt=f"What is {token} + {index + 3}?",
-                                      choices=[str(token + index + value) for value in (1, 2, 3, 4)],
-                                      correct=2, explanation="Add the two values."))
-            else:
-                prompt = (f"Write a function that finds pairs with difference {token} in an integer list. Explain edge cases."
-                          if payload.kind == "coding" else
-                          f"Explain how you would communicate a project delay of {token} hours to a teammate. Use a specific example.")
-                questions.append(dict(topic="Problem solving" if payload.kind == "coding" else "Communication", prompt=prompt))
+            prompt = f"Write a function that finds pairs with difference {token} in an integer list. Explain edge cases."
+            questions.append(dict(topic="Problem solving", prompt=prompt))
         return {"questions": questions}
     questions = []
     generation_attempts = 0
-    seen = {prompt.strip().casefold() for prompt in excluded}
+    prompt_key = aptitude_fingerprint if payload.kind == "aptitude" else lambda prompt: prompt.strip().casefold()
+    seen = {prompt_key(prompt) for prompt in excluded}
     while len(questions) < payload.count:
         generation_attempts += 1
         if generation_attempts > (payload.count + 4) // 5 + 5:
             raise HTTPException(503, "Could not generate enough fresh questions. Please try again.")
         batch_count = min(5, payload.count - len(questions))
+        topic_plan = plan_topics(batch_count, aptitude_history, questions, generation_attempts) if payload.kind == "aptitude" else []
         batch = generate(QuestionBatch,
             "Generate exactly the requested count of distinct assessment questions for the requested kind. "
             "Coding questions must use only the requested programming language, including function signatures, types and terminology. Never assume Python. Coding questions must use these exact section headings on separate lines: Task:, Function signature:, Constraints:, Example 1:, Example 2:, Complexity requirement:. Put each section content on its own line. In each example clearly label Input: and Output: and add an Explanation: where helpful. Use one constraint per line. Wrap function signatures in backticks. Describe the task clearly and avoid giving the solution. State a suitable complexity requirement. "
             "Communication questions require written responses. Aptitude questions must have exactly four distinct choices, "
             "one correct zero-based answer index, and an explanation. Use empty choices and null correct for other kinds. "
-            "For aptitude, balance quantitative aptitude, verbal reasoning (grammar, vocabulary, comprehension), and logical reasoning. "
-            "For general mode use standard placement aptitude independent of technical job requirements. For target mode adapt contexts to the target role while retaining aptitude questions. "
+            "For aptitude, use ONLY the supplied syllabus and requested_topics in order. Set each question's topic to its exact requested topic. "
+            "Do not introduce other topics or technical job knowledge. For target mode only the wording/context may relate to the role; the tested concept must remain inside the syllabus. "
+            "Repeat concepts with different question wording, scenarios, values, passages and distractors, rather than repeating a question or merely shuffling its choices. "
+            "Include any passage, chart data, map scale, coordinates or table needed to answer. Since questions are text-only, represent graph/plot/map data with explicit text, coordinates or tables; never refer to a missing image. "
             "Honor the requested difficulty. For mixed difficulty, progress from easy through medium to hard in the requested overall question positions. "
             "Provide all information needed to solve each question and verify exactly one choice is correct. "
             "Avoid all previously used prompts.",
             {"kind": payload.kind, "language": payload.language, "count": batch_count,
              "aptitude_mode": payload.aptitude_mode, "difficulty": payload.difficulty,
              "overall_count": payload.count, "question_positions": list(range(len(questions) + 1, len(questions) + batch_count + 1)),
-             "target": target["analysis"] if payload.kind != "aptitude" or payload.aptitude_mode == "target" else {},
+             "target": target["analysis"] if payload.kind != "aptitude" else {"company": target["company"], "role": target["role"]} if payload.aptitude_mode == "target" else {},
+             **({"syllabus": SYLLABUS, "requested_topics": topic_plan} if payload.kind == "aptitude" else {}),
              "previous_prompts": (excluded + [q["prompt"] for q in questions])[-250:], "variation": uuid4().hex}, lambda: {"questions": demo()["questions"][:batch_count]})
         batch_questions = batch["questions"]
         if payload.kind == "aptitude":
-            batch_questions = verify_aptitude([q for q in batch_questions[:batch_count]
-                if len(q["choices"]) == 4 and len(set(q["choices"])) == 4 and q["correct"] is not None])
+            quota = Counter(spec["topic"] for spec in topic_plan)
+            candidates = []
+            candidate_keys = set(seen)
+            for q in batch_questions[:batch_count]:
+                topic = canonical_topic(q["topic"])
+                key = prompt_key(q["prompt"])
+                if not topic or not quota[topic] or key in candidate_keys or len(q["choices"]) != 4 or len(set(q["choices"])) != 4 or q["correct"] is None:
+                    continue
+                quota[topic] -= 1
+                candidate_keys.add(key)
+                candidates.append({**q, "topic": topic, "section": TOPIC_SECTION[topic]})
+            batch_questions = verify_aptitude(candidates)
         for question in batch_questions:
-            fingerprint = question["prompt"].strip().casefold()
+            fingerprint = prompt_key(question["prompt"])
             if fingerprint in seen:
                 continue
             if payload.kind == "aptitude" and (len(question["choices"]) != 4 or len(set(question["choices"])) != 4 or question["correct"] is None):

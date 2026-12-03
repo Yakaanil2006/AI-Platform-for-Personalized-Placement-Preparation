@@ -2,8 +2,9 @@ import {useEffect, useState} from 'react';
 import {api, type Feedback} from './api';
 import {CodingPrompt} from './CodingPrompt';
 import {AnswerExplanation} from './AnswerExplanation';
+import {AptitudeTopics} from './AptitudeTopics';
 
-type Question = {id: string; topic: string; prompt: string; choices: string[]};
+type Question = {id: string; topic: string; prompt: string; choices: string[]; section?: string};
 type Test = {id: string; kind: string; language?: string | null; questions: Question[]; results: Record<string, Feedback & {correct_choice?: number; selected_choice?: number}>; complete: boolean};
 
 export function DynamicTests({kind}: {kind: 'coding' | 'aptitude' | 'communication'}) {
@@ -48,7 +49,8 @@ export function DynamicTests({kind}: {kind: 'coding' | 'aptitude' | 'communicati
           </select></label>
         </>}
         <button disabled={busy}>{busy ? 'Working…' : 'Generate new test'}</button>
-      </form><p className="muted">{kind === 'aptitude' ? 'Choose 1–50 fresh quantitative, verbal, and logical reasoning questions. General practice progresses from easy to hard or uses your chosen difficulty.' : kind === 'communication' ? 'Choose 1–50 questions across emails, introductions, project explanations, teamwork, client communication, and presentations. Recent questions are avoided, with practice scenarios available if AI generation repeats.' : 'Choose 1–50 questions. Each new test generates a fresh set for your target role.'}</p>
+      </form><p className="muted">{kind === 'aptitude' ? 'Choose 1–50 questions from Verbal, Quantitative, and Analytical Aptitude only. Each new test varies the questions while staying within the syllabus and your chosen difficulty.' : kind === 'communication' ? 'Choose 1–50 questions across emails, introductions, project explanations, teamwork, client communication, and presentations. Recent questions are avoided, with practice scenarios available if AI generation repeats.' : 'Choose 1–50 questions. Each new test generates a fresh set for your target role.'}</p>
+      {kind === 'aptitude' && <AptitudeTopics/>}
     </section>
     {error && <p className="error" role="alert">{error}</p>}
     {current && <section className="card"><h2>{current.questions.length}-question test{current.language ? " · " + current.language : ""}</h2>
@@ -56,7 +58,7 @@ export function DynamicTests({kind}: {kind: 'coding' | 'aptitude' | 'communicati
       {current.complete && <p className="score">{Math.round(Object.values(current.results).reduce((total, result) => total + result.score, 0) / current.questions.length)}%</p>}
       {current.questions.map((question, index) => {
         const result = current.results[question.id];
-        return <section className="result" key={question.id}><h3>Question {index + 1} · {question.topic}</h3><>{kind === 'coding' ? <CodingPrompt prompt={question.prompt}/> : <p className="preserve">{question.prompt}</p>}</>
+        return <section className="result" key={question.id}>{question.section && <span className="pill">{question.section}</span>}<h3>Question {index + 1} · {question.topic}</h3><>{kind === 'coding' ? <CodingPrompt prompt={question.prompt}/> : <p className="preserve">{question.prompt}</p>}</>
           {result ? <section className="assessment-feedback" aria-label={`Assessment result for question ${index + 1}`}>
             <header className="assessment-feedback-header"><div><h4>Assessment result</h4><p>Feedback on your answer</p></div><div className="assessment-feedback-score"><strong>{result.score}%</strong><span>Score</span></div></header>
             {kind === 'aptitude' ? <AnswerExplanation explanation={result.explanation} steps={result.steps}/> : <div className="assessment-feedback-section"><h5>Evaluation explanation</h5><p className="preserve">{result.explanation}</p></div>}
