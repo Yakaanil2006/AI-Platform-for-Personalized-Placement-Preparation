@@ -2,7 +2,137 @@
 
 An Intelligent AI Platform for Personalized Placement Preparation brings resume and job-description analysis, skill gaps, coding practice, aptitude tests, written communication, and adaptive mock interviews into one preparation workspace. Approved senior interview experiences feed company- and role-specific retrieval. Assessments inform a four-week roadmap and a weighted readiness report.
 
-The interface redesign follows [Unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky ([@heydamir](https://x.com/heydamir)), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The adapted presentation uses a paper-and-ink study workspace, restrained green accents, consistent spacing, and responsive layouts. Application behavior and backend services are unchanged.
+## Project idea
+
+Students often use separate tools for coding, aptitude, communication, and interview preparation. This project connects those activities around a student's resume and target job. It identifies missing or weak skills, collects evidence through practice, and recommends what to study next. Readiness represents preparation progress, not a prediction or guarantee of selection.
+
+| User role | Responsibility |
+| --- | --- |
+| Student | Upload a resume, set a target, practise, verify skills, search experiences, and track progress. |
+| Senior | Submit structured interview experiences and follow their review status. |
+| Administrator / moderator | Approve or reject pending experiences before they become retrieval evidence. |
+
+## Preparation workflow
+
+1. **Register and sign in:** credentials are checked and a database-backed session is created.
+2. **Upload a resume and save a target:** text is extracted from a text-based PDF; AI extracts resume facts and required/preferred job skills.
+3. **Review skill gaps:** compare requirements with resume claims and assessment evidence. Skills appear as evidenced, weak, or unverified.
+4. **Verify a skill:** start a three-question focused interview from the Skill gaps page, independently of the regular mock interview.
+5. **Practise:** generate 1–50 coding, aptitude, or communication questions and review structured results after submission.
+6. **Complete a mock interview:** answer five adaptive questions by typing or transcribing recorded speech.
+7. **Search experiences:** retrieve matching approved senior submissions first; use supported public evidence when no approved match exists in live mode.
+8. **Follow a roadmap:** generate a four-week plan around required gaps and weak topics, then save task completion.
+9. **Track readiness:** review the latest relevant assessments, completed regular interview, and required-skill coverage for the current target.
+
+## System architecture
+
+```mermaid
+flowchart TD
+    Browser[Student, senior, or reviewer browser] --> UI[React frontend on Vercel]
+    UI -->|Same-origin /api requests| Proxy[Vercel API rewrite]
+    Proxy --> API[FastAPI backend on Render]
+    API --> Auth[Authentication and role checks]
+    API --> Practice[Tests, interviews, skill evidence, reports]
+    API --> Graph[LangGraph preparation workflow]
+    API --> DB[(Neon PostgreSQL and pgvector)]
+    Graph --> NVIDIA[NVIDIA text generation API]
+    Graph --> RAG[Approved-experience retrieval]
+    RAG --> DB
+    RAG --> Embeddings[Local MiniLM through ONNX Runtime]
+    Graph -->|No approved match| Sources[Public-source tools]
+    Sources --> Tavily[Optional Tavily search API]
+    Sources --> Pages[Allowed public pages]
+    API -->|Recorded speech| Audio[NVIDIA transcription API]
+```
+
+The browser requests relative `/api` paths. In production, `frontend/vercel.json` forwards these to the Render API while the browser retains the frontend origin and same-origin session cookies. Locally, Vite proxies API calls to FastAPI; FastAPI can also serve the built frontend directly.
+
+LangGraph routes operations to resume analysis, job-description analysis, gap calculation, grading, interview generation, roadmap generation, or retrieval-based guidance. Resume and job analysis converge before gap calculation; public-source lookup precedes guidance generation. These are workflow nodes inside the backend, rather than separately deployed services.
+
+## Technologies used
+
+| Technology | Purpose |
+| --- | --- |
+| React 19 and TypeScript | Typed, component-based student, senior, and reviewer interfaces. |
+| Vite 7 | Frontend development server, local API proxy, and production build. |
+| CSS and Lucide React | Responsive layouts, shared visual styles, and icons. |
+| Python, FastAPI, Uvicorn | HTTP API, sessions, uploads, application lifecycle, and server runtime. |
+| Pydantic | Validation of user input and structured AI responses. |
+| LangGraph | Routing and coordination of preparation operations. |
+| NVIDIA chat API | Extraction, question generation, answer review, and recommendations. Render selects `nvidia/nemotron-3.5-super-vl-120b-a12b`. |
+| NVIDIA audio API | English transcription using `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`. |
+| MiniLM, ONNX Runtime, Hugging Face tokenizers | Local CPU generation of normalized 384-dimensional vectors using `sentence-transformers/all-MiniLM-L6-v2`. No PyTorch inference runtime is required. |
+| SQLAlchemy and Psycopg | Data models, transactions, and PostgreSQL connections. |
+| Neon PostgreSQL and pgvector | Persistent accounts, sessions, preparation records, experiences, and vectors. |
+| SQLite | Local demo and isolated integration-test storage. |
+| Alembic | Versioned live database migrations. |
+| pypdf | Text extraction from text-based resume PDFs. |
+| Argon2 | Password hashing. |
+| Tavily, optional | Public interview-evidence discovery when approved retrieval finds no match. |
+| Docker, Render, Vercel | Packaging, backend hosting, and frontend hosting. |
+| pytest, Node test runner, TypeScript compiler | Integration checks, startup checks, and frontend validation. |
+
+## Component guide
+
+### Backend components
+
+| Component | What it does |
+| --- | --- |
+| `backend/main.py` | FastAPI endpoints for authentication, resumes, targets, assessments, interviews, skill verification, moderation, transcription, roadmaps, and reports. Coordinates persistence and coach operations. |
+| `backend/coach.py` | NVIDIA requests, structured AI contracts, LangGraph nodes, extraction, feedback, recommendations, indexing, retrieval, and cited guidance. |
+| `backend/db.py` | SQLAlchemy entities and sessions, demo/live database selection, foreign keys, and Neon DNS recovery. |
+| `backend/embeddings.py` | Downloads/caches MiniLM assets and runs bounded CPU embedding inference. |
+| `backend/aptitude_syllabus.py` | Defines allowed topics/scopes, balances topic planning, fingerprints recent prompts, and supplies simulated demo exercises. |
+| `backend/communication_questions.py` | Plans varied scenarios and supplies an authored practice bank for repeated generation or supported provider failures. |
+| `backend/web_sources.py` | Discovers and filters sources, fetches permitted pages, caches results, and records provenance. |
+| `backend/content.py` | Built-in assessment catalog and labeled demo experience. |
+| `backend/cli.py` | Creates administrator or moderator accounts from the command line. |
+| `migrations/` | Alembic schema migrations for PostgreSQL. |
+
+### Frontend and deployment components
+
+| Component | What it does |
+| --- | --- |
+| `frontend/src/main.tsx` | Main application, navigation, authentication, and preparation pages. |
+| `frontend/src/api.ts` | Shared API types, same-origin requests, uploads, and readable errors. |
+| `frontend/src/DynamicTests.tsx` | Test creation, question display, submissions, results, and aptitude re-evaluation. |
+| `frontend/src/AptitudeTopics.tsx` | Displays the backend syllabus and subtopic scopes. |
+| `frontend/src/InterviewAnswer.tsx` | Typed-answer and microphone recording controls. |
+| `frontend/src/StructuredContent.tsx` | Formats interview questions and feedback into readable sections. |
+| `frontend/src/CodingPrompt.tsx` | Presents tasks, signatures, examples, constraints, and complexity requirements. |
+| `frontend/src/AnswerExplanation.tsx` | Displays explanations as readable steps. |
+| `frontend/src/serverStartup.ts` | Waits for backend readiness with bounded health retries and manual retry. |
+| `frontend/src/styles.css` | Shared typography, layouts, forms, results, and responsive styling. |
+| `frontend/vercel.json` | Vite deployment settings and `/api` forwarding to Render. |
+| `Dockerfile` | Builds frontend/backend, caches embedding assets, and runs Uvicorn as a non-root user. |
+| `render.yaml` | Defines the backend service, region, health check, and environment settings. |
+| `start-live.ps1` | Launches the configured local WSL live environment and supports privileged-account creation. |
+
+## Data storage
+
+| Table | Stored information |
+| --- | --- |
+| `users` | Identity, password hash, role, profile, resume analysis, and target job. |
+| `logins` | Session token hashes, user references, and expiry times. |
+| `preparation_records` | Target-scoped tests, results, interviews, skill-check metadata, and roadmap progress as structured JSON. |
+| `experiences` | Senior submissions, authors, company/role, moderation status, and content. |
+| `experience_chunks` | Experience text chunks and 384-dimensional vectors. |
+
+Foreign keys connect user records and experience chunks. Unique constraints and version checks help prevent conflicting updates. Demo vectors use JSON; live vectors use pgvector.
+
+## Readiness calculation
+
+| Component | Weight |
+| --- | ---: |
+| Coding | 30% |
+| Aptitude | 20% |
+| Communication | 15% |
+| Regular mock interview | 20% |
+| Required-skill coverage | 15% |
+
+The latest relevant assessments and latest completed regular interview are used for the current target. Required-skill coverage is the percentage of required skills marked evidenced. Resume claims can initially supply evidence, and completed skill checks can update it. The overall weighted score remains pending until all five components are available.
+
+## Assessment details
 
 Aptitude submissions send the question, all four options, and the selected answer to a fresh AI analysis, excluding the stored answer key. The model returns the exact correct option text; the backend maps it to a unique option and computes 100 or 0 points. Ambiguous or unmatched output leaves saved scores unchanged. `Re-evaluate answer` uses the original saved selection to repair older results and updates the existing aggregate assessment rather than adding another one. Older attempts without a recorded selection cannot be re-evaluated this way. Repeated normal submissions still return the saved result. AI reasoning can still be mistaken; this validation prevents an independently returned option index from contradicting the selected answer text.
 
@@ -18,12 +148,13 @@ Both interview flows display question sections with separate examples, input/out
 
 On page opening, the frontend requests `/api/health` through Vercel to wake the Render backend before loading the session or login screen. A startup screen waits for JSON readiness, retries read-only health checks for up to 90 seconds, and offers a manual retry if the service remains unavailable. Each request times out after 15 seconds. Closing the page cancels startup retries. This does not keep the server awake indefinitely or prevent Render from sleeping after inactivity. Login and other write requests are never automatically replayed. Run the startup tests with `node --test tests/serverStartup.test.mjs` from `frontend` using Node.js 24 (or a Node.js version supporting TypeScript type stripping).
 
-Use Python 3.12+ and Node.js 22.12+. The demo creates its SQLite database on first launch. It uses deterministic extraction and scoring, a local token-vector search, and a labeled sample Amazon interview experience.
+Use Python 3.12+ and Node.js 22.12+. The demo creates its SQLite database on first launch. It uses simulated extraction and scoring, local token-vector search, and a labeled sample Amazon interview experience. Demo scores are not live AI assessments; audio transcription still requires NVIDIA access.
 
 In PowerShell, from the project folder:
 
 ```powershell
 python -m venv .venv
+$env:APP_MODE = "demo"
 & ./.venv/Scripts/python.exe -m pip install -r requirements.txt
 npm.cmd --prefix frontend ci
 npm.cmd --prefix frontend run build
@@ -52,7 +183,7 @@ Open [An Intelligent AI Platform for Personalized Placement Preparation](http://
 & ./.venv/Scripts/python.exe -m backend.cli create-moderator --email moderator@example.test --name Moderator
 ```
 
-The readiness report uses the latest assessment in each category and the latest completed interview for the current target. It shows an overall score after all five components are available. Coding review is static and written communication assesses the submitted text. Scanned PDF OCR and voice assessment are outside this release.
+The readiness report uses the latest assessment in each category and the latest completed interview for the current target. It shows an overall score after all five components are available. Coding review is static and written communication assesses the submitted text. Scanned PDF OCR is not supported. Recorded English speech can be transcribed to editable text; pronunciation and vocal delivery are not graded.
 
 ## Start live mode on Windows
 
@@ -64,12 +195,12 @@ Copy `.env.example` to `.env`, set `APP_MODE=live`, and supply:
 
 | Setting | Value |
 | --- | --- |
-| `APP_ORIGIN` | The exact HTTPS origin serving the frontend and API |
+| `APP_ORIGIN` | The exact frontend HTTPS origin, such as the production Vercel origin |
 | `DATABASE_URL` | A Neon PostgreSQL connection string with TLS enabled |
 | `NVIDIA_API_KEY` | A server-side NVIDIA API key |
 | `NVIDIA_MODEL` | An available NVIDIA chat model with structured output support |
 
-Use a Neon role with permission to enable pgvector and run migrations. Live mode sends text needed for model requests to NVIDIA and uses a local sentence-transformers model to embed experience text and search queries. Configure network access for the first embedding model download or provision its cache before launch. Keep the database, resume data, and credentials private.
+Use a Neon role with permission to enable pgvector and run migrations. Live mode sends text needed for model requests to NVIDIA and uses MiniLM through local ONNX Runtime inference to embed experience text and search queries. Configure network access for the first embedding model download or provision its cache before launch. Keep the database, resume data, and credentials private.
 
 ```bash
 docker build -t placement-studio .
@@ -79,6 +210,26 @@ docker run -d --name placement-studio --env-file .env -p 127.0.0.1:8000:8000 pla
 ```
 
 Point your HTTPS reverse proxy at the container. Use `GET /api/health` for database-backed health checks. Apply Alembic migrations before starting new application instances, and back up the database before schema changes. Review moderation and retention practices for the intended deployment. A demo-only image can use `--build-arg INSTALL_LIVE=false` and a writable persistent volume at `/data` for SQLite.
+
+### Vercel, Render, and Neon deployment workflow
+
+1. Configure a Neon PostgreSQL database and provide its TLS-enabled `DATABASE_URL` to Render.
+2. Deploy the Docker backend using `render.yaml` and supply the backend environment settings above. Optional `TAVILY_API_KEY` enables public discovery.
+3. Apply `python -m alembic upgrade head` against the intended live database before serving requests. Live startup does not automatically create the schema.
+4. In Vercel, choose root directory `frontend`, framework Vite, build command `npm run build`, and output directory `dist`.
+5. Retain the `/api` rewrite in `frontend/vercel.json`; update the destination if the Render hostname changes.
+6. Set Render's `APP_ORIGIN` to the exact production frontend origin and redeploy as necessary.
+7. Check `/api/health`, then sign in and verify a preparation workflow through Vercel.
+
+### Administrator account
+
+Create a privileged account through the CLI, which prompts for a password and confirmation:
+
+```powershell
+& ./.venv/Scripts/python.exe -m backend.cli create-administrator --email admin@example.com --name Administrator
+```
+
+For the configured WSL launcher, use `./start-live.ps1 -CreateAdministrator -Email admin@example.com`. Sign in with that account to review pending experiences. The CLI also supports `create-moderator`.
 
 ## Verification
 
@@ -90,20 +241,33 @@ npm.cmd --prefix frontend run build
 The integration tests use a temporary SQLite database. Dynamic tests generate questions in batches of five and validate the complete set before saving it. Students choose 1–50 questions and a coding language. Completed attempts contribute one aggregate assessment per test; retrying an answered question returns its saved result. Administrators review pending experiences. Create an administrator from PowerShell with ./start-live.ps1 -CreateAdministrator -Email admin@example.com. The database layer resolves Neon through DNS over HTTPS when local DNS fails, so CLI commands and the app share the same recovery behavior. They cover text extraction, skill evidence, objective scoring, assessment feedback, interview adaptation and duplicate submissions, persisted roadmap progress, account isolation, experience approval and rollback, retrieval, and invalid model responses. Test PostgreSQL migrations and retrieval against a dedicated database before deploying.
 
 
-## License
-
-This project is licensed under the [MIT License](LICENSE).
-
 ## Public preparation references
 
-When approved senior experiences do not match a student's search, the LangGraph public-reference node selects pages from a maintained catalog. It supports Amazon and Microsoft employer guidance plus GeeksforGeeks machine-learning, SQL, and data-structure preparation resources. Employer pages retain their stated scope. GeeksforGeeks is labeled as independent educational material.
+Approved senior experiences remain the first source. In live mode, a LangGraph public-source node runs only when approved retrieval has no match. Fallback answers and displayed sources are restricted to **Candidate/community reports** and **Employer guidance**; generic educational guides are excluded.
 
 The catalog tools fetch bounded HTTPS pages, respect published robot rules, exclude scripts and navigation, cache results for ten minutes, and return short source excerpts with links and retrieval dates. Blocked or unavailable pages appear as links only and are excluded from answer evidence. External content is used for student guidance and is not inserted into the approved senior experience corpus.
 
-When approved senior retrieval finds no match, public search also targets LeetCode Discuss, GeeksforGeeks interview experiences, Glassdoor, AmbitionBox, Reddit, InterviewBit, engineering/candidate blogs, and other public sources. Set `TAVILY_API_KEY` in the backend environment (Render service → Environment) and redeploy to enable live discovery. Create a key at https://app.tavily.com. Never put this key in frontend variables. Without a key, the app provides platform search links and the existing reference catalog; it does not pretend a live search ran. No database migration is needed.
+When approved senior retrieval finds no match, public search also targets LeetCode Discuss, GeeksforGeeks interview experiences, Glassdoor, AmbitionBox, Reddit, InterviewBit, engineering/candidate blogs, and other public sources. Set `TAVILY_API_KEY` in the backend environment (Render service → Environment) and redeploy to enable live discovery. Create a key at https://app.tavily.com. Never put this key in frontend variables. Without a key, live discovery is disabled; permitted catalog references may still be available. Platform search links and generic guides are excluded from answer evidence. No database migration is needed.
 
 Each uncached fallback makes eight basic search requests (up to eight credits), with four requests in parallel and a ten-minute process cache. Search outages, limits, and empty results degrade to links. Indexed snippets are labeled as such, and the app never fetches arbitrary blog URLs or bypasses site sign-in/paywalls. Candidate accounts are anecdotal, role/level matches are not guaranteed, and unavailable sources cannot support an answer. Search terms include only the requested company, role, and question; resumes and student profiles are not sent to the search service.
 
 Public fallback answers and displayed sources are restricted to employer guidance and candidate/community reports. Generic educational/public guides and platform search links are removed entirely. If neither allowed category is available, the app reports that no matching evidence was found instead of substituting general preparation material. Article text and URLs determine whether GeeksforGeeks, InterviewBit, or blog content describes an interview experience; generic question lists are not automatically labeled candidate reports. Employer labels are restricted to recognized employer domains. Approved senior RAG remains the first source.
 
 Approved experience retrieval normalizes company spacing and case, and recognizes DSE, SDE, and MLE role abbreviations. It combines semantic and keyword rankings, removes duplicate excerpts, and uses matching company-role evidence for broad interview-process or preparation queries. Pending and rejected submissions remain excluded. Specific unrelated queries still require keyword or semantic relevance before an excerpt is returned. Existing embeddings remain compatible; no reindex is required for this ranking change.
+
+## Current limitations
+
+- Coding evaluation is static AI review without sandboxed execution.
+- Resume parsing requires a text-based PDF; scanned-document OCR is unavailable.
+- Speech becomes a text answer; pronunciation and delivery are not evaluated.
+- AI questions, grading, and guidance can contain errors despite validation.
+- Public evidence can be unavailable, anecdotal, or mismatched to the requested role or level.
+- Live services depend on provider availability and limits; free hosting can introduce cold starts.
+
+## Design attribution
+
+The interface redesign follows [Unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky ([@heydamir](https://x.com/heydamir)), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The adapted presentation uses a paper-and-ink study workspace, restrained green accents, consistent spacing, and responsive layouts. Application behavior and backend services are unchanged.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
