@@ -264,9 +264,6 @@ Approved experience retrieval normalizes company spacing and case, and recognize
 - Public evidence can be unavailable, anecdotal, or mismatched to the requested role or level.
 - Live services depend on provider availability and limits; free hosting can introduce cold starts.
 
-## Design attribution
-
-The interface redesign follows [Unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky ([@heydamir](https://x.com/heydamir)), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The adapted presentation uses a paper-and-ink study workspace, restrained green accents, consistent spacing, and responsive layouts. Application behavior and backend services are unchanged.
 
 ## License
 
