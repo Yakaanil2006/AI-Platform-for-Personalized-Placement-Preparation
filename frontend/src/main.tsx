@@ -179,7 +179,6 @@ function SkillGaps({user}: {user: User}) {
         <button className="secondary" disabled={action.busy} onClick={() => void action.run(() => start(session.focus_skill!))}>Verify again</button></>}
     </Card>}
     {!!session?.turns.length && <Card title={`Questions and answers · ${session.focus_skill}`}>
-      <p className="muted">{session.turns.length} of {session.question_count ?? 3} questions evaluated in this verification session. Review each question, your answer, feedback, and sample answer below. Use Show or Hide on each result to expand or collapse its complete review.</p>
       {session.turns.map((turn, index) => <InterviewReview key={`${session.id}-${turn.question.id}`} turn={turn} number={index + 1}/>)}
     </Card>}
     <Card title="Your skills"><Gaps gaps={skills.data} busy={action.busy || skills.loading || verification.loading} onVerify={topic => void action.run(() => start(topic))}/>
