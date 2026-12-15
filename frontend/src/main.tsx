@@ -178,8 +178,10 @@ function SkillGaps({user}: {user: User}) {
       </> : <><p className="score">{session.score}%</p><p>Verification complete · {session.score != null && session.score >= 70 ? 'Evidenced' : 'Needs practice'}. Your skill gaps and readiness report now reflect this assessment.</p>
         <button className="secondary" disabled={action.busy} onClick={() => void action.run(() => start(session.focus_skill!))}>Verify again</button></>}
     </Card>}
-    {question && session?.turns.at(-1) && <InterviewReview turn={session.turns.at(-1)!} number={session.turns.length}/>}
-    {session && !question && session.turns.map((turn, index) => <details className="card" key={turn.question.id}><summary>Question {index + 1} feedback · {turn.feedback.score}%</summary><InterviewReview turn={turn} number={index + 1}/></details>)}
+    {!!session?.turns.length && <Card title={`Questions and answers · ${session.focus_skill}`}>
+      <p className="muted">{session.turns.length} of {session.question_count ?? 3} questions evaluated in this verification session. Review each question, your answer, feedback, and sample answer below. Use Show or Hide to control individual sections.</p>
+      {session.turns.map((turn, index) => <InterviewReview key={`${session.id}-${turn.question.id}`} turn={turn} number={index + 1}/>)}
+    </Card>}
     <Card title="Your skills"><Gaps gaps={skills.data} busy={action.busy || skills.loading || verification.loading} onVerify={topic => void action.run(() => start(topic))}/>
       <div className="skill-gap-actions"><button className="secondary" disabled={action.busy} onClick={() => void action.run(async () => skills.setData(await api<Gap[]>('/skill-gaps')))}>Refresh skills</button>
       {user.resume && <button className="secondary" disabled={action.busy} onClick={() => void action.run(async () => skills.setData(await api<Gap[]>('/preparation/analyze', 'POST')))}>Reanalyze profile</button>}</div>
