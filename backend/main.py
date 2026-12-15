@@ -116,7 +116,7 @@ def sign_in(db, user, response, request):
 
 
 def profile(user):
-    return dict(id=user.id, name=user.name, username=user.username, email=user.email, role=user.role, profile=user.profile,
+    return dict(id=user.id, name=user.name, username=user.username, email=user.username, role=user.role, profile=user.profile,
                 target=user.target or None, resume=user.resume.get("analysis"), demo=DEMO)
 
 
@@ -212,15 +212,15 @@ class Progress(Input):
 @app.get("/api/health")
 def health(db: Db):
     db.execute(text("SELECT 1"))
-    return {"status": "ok", "mode": "demo" if DEMO else "live"}
+    return {"status": "ok", "mode": "demo" if DEMO else "live", "account_schema": "independent-username-v1"}
 
 
 @app.post("/api/auth/register", status_code=201)
 def register(data: Registration, db: Db, response: Response, request: Request):
     identifier = data.username.lower()
-    if db.scalar(select(User.id).where(User.email == identifier)):
+    if db.scalar(select(User.id).where(User.username == identifier)):
         raise HTTPException(409, "This username is already in use. Please sign in or choose another.")
-    user = User(email=identifier, name=data.name, role=data.role, password=PASSWORDS.hash(data.password))
+    user = User(username=identifier, name=data.name, role=data.role, password=PASSWORDS.hash(data.password))
     db.add(user)
     db.flush()
     return sign_in(db, user, response, request)
@@ -228,7 +228,7 @@ def register(data: Registration, db: Db, response: Response, request: Request):
 
 @app.post("/api/auth/login")
 def login(data: Credentials, db: Db, response: Response, request: Request):
-    user = db.scalar(select(User).where(User.email == data.username.lower()))
+    user = db.scalar(select(User).where(User.username == data.username.lower()))
     try:
         PASSWORDS.verify(user.password if user else DUMMY_PASSWORD, data.password)
     except VerifyMismatchError:

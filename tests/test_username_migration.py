@@ -22,8 +22,7 @@ def test_username_migration_preserves_accounts(tmp_path):
             db.execute(text("INSERT INTO users (id, email, password, role, name, profile, target, resume) "
                             "VALUES ('admin', 'admin@example.com', 'unchanged-hash', 'administrator', "
                             "'Admin', '{}', '{}', '{}')"))
-        migrate("head")
-        migrate("head")
+        migrate("0002")
         assert "username" in {column["name"] for column in inspect(engine).get_columns("users")}
         with engine.begin() as db:
             row = db.execute(text("SELECT id, username, email, password, role FROM users")).one()
@@ -31,5 +30,15 @@ def test_username_migration_preserves_accounts(tmp_path):
                                   'unchanged-hash', 'administrator')
             db.execute(text("UPDATE users SET email='updated-admin' WHERE id='admin'"))
             assert db.scalar(text("SELECT username FROM users")) == 'updated-admin'
+        migrate("head")
+        migrate("head")
+        columns = {column["name"] for column in inspect(engine).get_columns("users")}
+        assert "username" in columns and "email" not in columns
+        with engine.begin() as db:
+            assert tuple(db.execute(text(
+                "SELECT id, username, password, role FROM users"
+            )).one()) == ('admin', 'updated-admin', 'unchanged-hash', 'administrator')
+            db.execute(text("UPDATE users SET username='independent-admin' WHERE id='admin'"))
+            assert db.scalar(text("SELECT username FROM users")) == 'independent-admin'
     finally:
         engine.dispose()

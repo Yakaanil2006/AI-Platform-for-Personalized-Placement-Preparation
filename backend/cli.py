@@ -24,9 +24,9 @@ def main():
     if DEMO:
         initialize_demo_schema()
     with Session.begin() as db:
-        if db.scalar(select(User.id).where(User.email == email)):
+        if db.scalar(select(User.id).where(User.username == email)):
             parser.error("Email is already registered.")
-        db.add(User(email=email, name=name, password=PasswordHasher().hash(password), role=role))
+        db.add(User(username=email, name=name, password=PasswordHasher().hash(password), role=role))
     print(role.capitalize() + " created.")
 
 
