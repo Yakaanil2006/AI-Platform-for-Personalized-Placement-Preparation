@@ -23,6 +23,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from .coach import index_experience, retrieve, skill_gaps, workflow
+from .interview_duplicates import repeated_question
 from .aptitude_syllabus import SYLLABUS, TOPIC_SECTION, canonical_topic, demo_question, fingerprint as aptitude_fingerprint, plan_topics
 from .content import APTITUDE, CODING, COMMUNICATION, SAMPLE
 from .db import DEMO, Experience, Login, Record, Session, User, engine, now, initialize_demo_schema
@@ -474,9 +475,24 @@ def question(db, user, difficulty, history, focus_skill=None):
     sources = retrieve(db, target["company"], target["role"], topic)
     history_context = [{"question": turn["question"], "score": turn["feedback"]["score"],
                         "improvements": turn["feedback"]["improvements"]} for turn in history]
-    result = run("question", {"target": {"company": target["company"], "role": target["role"]},
-                              "topic": topic, "difficulty": difficulty, "history": history_context, "sources": sources,
-                              "focused_skill": focus_skill})
+    previous = [turn["question"]["prompt"] for turn in history]
+    for record in rows(db, user, "interview"):
+        previous.extend(turn["question"]["prompt"] for turn in record.data.get("turns", []))
+        if record.data.get("question"):
+            previous.append(record.data["question"]["prompt"])
+    previous = list(dict.fromkeys(previous))
+    rejected = []
+    for generation_attempt in range(3):
+        result = run("question", {"target": {"company": target["company"], "role": target["role"]},
+                                  "topic": topic, "difficulty": difficulty, "history": history_context, "sources": sources,
+                                  "focused_skill": focus_skill, "excluded_questions": previous + rejected,
+                                  "generation_attempt": generation_attempt})
+        prompt = result.get("prompt", "")
+        if prompt.strip() and not repeated_question(prompt, previous + rejected):
+            break
+        rejected.append(prompt)
+    else:
+        raise HTTPException(503, "Could not generate a sufficiently different interview question. Your current session remains unchanged. Please retry.")
     if focus_skill:
         result["topic"] = focus_skill
     return dict(**result, id=uuid4().hex, difficulty=difficulty, sources=sources)

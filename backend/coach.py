@@ -302,7 +302,17 @@ def next_question(payload):
         "hard": f"Design a solution that uses {topic} at scale. Discuss alternatives, edge cases and how to validate it.",
     }
     def demo():
-        prompt = prompts[difficulty]
+        variants = [
+            prompts[difficulty],
+            f"A team using {topic} reports an intermittent production failure. Describe your diagnosis and supporting evidence.",
+            f"Compare two alternative approaches to {topic}. When would each be appropriate and why?",
+            f"Walk through a small worked example of {topic}, tracing the state changes and explaining the result.",
+            f"Propose a test plan for {topic}, including boundary conditions and how you would detect regressions.",
+            f"Identify a common misconception about {topic}, explain a counterexample, and correct the misunderstanding.",
+            f"How would you measure whether a solution using {topic} meets its requirements? Define meaningful success criteria.",
+            f"Review the security and resource constraints of {topic}. Explain how those constraints affect implementation decisions.",
+        ]
+        prompt = variants[(len(payload.get("excluded_questions", []))) % len(variants)]
         if payload["sources"]:
             excerpt = payload["sources"][0]["excerpt"].split(" | ")[0]
             prompt = f"An interview experience describes: {excerpt} {prompt}"
@@ -311,6 +321,7 @@ def next_question(payload):
             prompt += f" Connect your answer to the previous topic, {previous}."
         return dict(topic=topic, prompt=prompt)
     return generate(Question, "Ask one fresh mock interview question at the requested difficulty. Use the target, topic, and history. Ground the question in source excerpts when applicable. When focused_skill is supplied, assess only that skill and keep the topic exactly equal to it. Ask a different question on that skill rather than repeating an earlier question. "
+                    "Do not repeat or paraphrase any excluded_questions. Changing names, numbers, formatting, or difficulty alone is not a new question. Choose a substantially different task, scenario, or sub-concept within the selected topic. "
                     "Format the prompt into short sections with headings on their own lines and blank lines between sections. "
                     "For algorithm questions use Task:, Example 1:, Example 2:, Constraints:, and Follow-up: where applicable. "
                     "Put Input:, Output:, and Explanation: on separate lines in examples and use one constraint per line. "

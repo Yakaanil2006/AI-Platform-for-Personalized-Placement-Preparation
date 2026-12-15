@@ -313,7 +313,7 @@ def test_focused_skill_interview_updates_evidence_after_completion(monkeypatch):
             return {"score": next(scores), "explanation": "Assessed skill answer", "strengths": [], "improvements": ["Add an example."]}
         if operation == "question" and payload.get("focused_skill"):
             # The server must keep evidence attached to the selected skill even if the model labels it incorrectly.
-            return {"topic": "Other topic", "prompt": "Explain " + payload["focused_skill"] + " with an example."}
+            return {**original(operation, payload), "topic": "Other topic"}
         return original(operation, payload)
     monkeypatch.setattr(main, "run", evaluated)
     with TestClient(main.app) as client:
@@ -383,6 +383,47 @@ def test_interview_feedback_schema_supports_structured_reference(monkeypatch):
     assert result["score"] == 85 and len(result["steps"]) == 3
     assert result["sample_answer"] == ""
     assert [section["title"] for section in result["sample_sections"]] == ["Approach", "Complexity"]
+
+
+@pytest.mark.parametrize("focused", [False, True])
+def test_interview_duplicate_retry_and_failure_preserve_session(monkeypatch, focused):
+    with TestClient(main.app) as client:
+        account(client, "duplicate-check-" + str(focused))
+        request(client, "POST", "/job-descriptions", json={
+            "company": "Example", "role": "Engineer", "description": "Required: Python"})
+        session = request(client, "POST", "/skill-gaps/verify" if focused else "/interviews", 201,
+                          **({"json": {"topic": "Python"}} if focused else {}))
+        current = session["question"]
+        original = main.run
+        calls = []
+
+        def repeated(operation, payload):
+            if operation == "question":
+                calls.append(payload)
+                return {"prompt": current["prompt"], "topic": current["topic"]}
+            return original(operation, payload)
+
+        monkeypatch.setattr(main, "run", repeated)
+        answer = {"question_id": current["id"], "answer": "First explain the approach because examples help."}
+        failure = request(client, "POST", f"/interviews/{session['id']}/answer", 503, json=answer)
+        assert "session remains unchanged" in failure["detail"]
+        assert len(calls) == 3
+        assert request(client, "GET", f"/interviews/{session['id']}") == session
+        calls.clear()
+
+        def replacement(operation, payload):
+            if operation == "question":
+                calls.append(payload)
+                return {"prompt": current["prompt"] if len(calls) == 1 else
+                        "Diagnose a service that leaks memory only during concurrent writes. What evidence would distinguish the causes?",
+                        "topic": current["topic"]}
+            return original(operation, payload)
+
+        monkeypatch.setattr(main, "run", replacement)
+        updated = request(client, "POST", f"/interviews/{session['id']}/answer", json=answer)
+        assert len(calls) == 2 and len(updated["turns"]) == 1
+        assert updated["question"]["prompt"] != current["prompt"]
+        assert current["prompt"] in calls[-1]["excluded_questions"]
 
 
 def test_skill_verification_is_scoped_to_student_and_target():
