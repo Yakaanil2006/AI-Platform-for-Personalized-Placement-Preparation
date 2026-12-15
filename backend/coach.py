@@ -13,29 +13,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from .db import Chunk, DEMO, Experience
+from .skill_names import SkillName, SKILL_INSTRUCTION, demo_skills, normalize, skill_index
 
 log = logging.getLogger(__name__)
-ALIASES = {
-    "Python": ("python",), "Java": ("java",), "JavaScript": ("javascript", "js"),
-    "TypeScript": ("typescript",), "C++": ("c++",), "SQL": ("sql", "postgresql"),
-    "React": ("react",), "Spring Boot": ("spring boot",), "DSA": ("dsa", "data structures and algorithms"),
-    "Arrays": ("arrays", "array"), "Trees": ("trees", "binary tree"), "Git": ("git",),
-    "DBMS": ("dbms", "database management"), "OOP": ("oop", "object-oriented"),
-    "Teamwork": ("teamwork", "collaboration"), "FastAPI": ("fastapi",),
-    "Dynamic Programming": ("dynamic programming",),
-}
-ALIAS_MAP = {alias: skill for skill, aliases in ALIASES.items() for alias in aliases}
-
-
-def normalize(value):
-    return ALIAS_MAP.get(value.strip().casefold(), value.strip()).casefold()
-
-
-def detect(text):
-    text = text.casefold()
-    return [skill for skill, aliases in ALIASES.items() if any(
-        re.search(r"(?<![\w+])" + re.escape(alias) + r"(?![\w+])", text) for alias in aliases
-    )]
 
 
 class Resume(BaseModel):
@@ -45,12 +25,14 @@ class Resume(BaseModel):
     experience: list[str]
     certifications: list[str]
     cgpa: float | None = None
+    skill_forms: list[SkillName] = Field(default_factory=list)
 
 
 class Job(BaseModel):
     required: list[str]
     preferred: list[str]
     responsibilities: list[str]
+    skill_forms: list[SkillName] = Field(default_factory=list)
 
 
 class Feedback(BaseModel):
@@ -146,27 +128,33 @@ def generate(schema, instruction, data, demo):
 
 
 def extract_resume(text):
-    return generate(Resume, "Extract only supported resume facts. Use empty lists and null for missing fields.", text,
-                    lambda: dict(skills=detect(text), education=[], projects=[], experience=[], certifications=[]))
+    return generate(Resume, "Extract only supported resume facts. Use empty lists and null for missing fields." + SKILL_INSTRUCTION, text,
+                    lambda: dict(skills=demo_skills(text), education=[], projects=[], experience=[], certifications=[]))
 
 
 def extract_job(text):
     def demo():
-        preferred = detect(" ".join(line for line in text.splitlines() if re.search("preferred|nice.to.have|optional", line, re.I)))
-        return dict(required=[skill for skill in detect(text) if skill not in preferred], preferred=preferred, responsibilities=[])
-    return generate(Job, "Extract required skills, preferred skills, and responsibilities from this job description.", text, demo)
+        preferred = demo_skills(" ".join(line for line in text.splitlines() if re.search("preferred|nice.to.have|optional", line, re.I)))
+        return dict(required=[skill for skill in demo_skills(text) if skill not in preferred], preferred=preferred, responsibilities=[])
+    return generate(Job, "Extract required skills, preferred skills, and responsibilities from this job description." + SKILL_INSTRUCTION, text, demo)
 
 
 def skill_gaps(resume, job, attempts):
-    known = {normalize(s) for s in resume.get("skills", [])}
+    aliases = skill_index(resume, job)
+
+    def key_for(value):
+        key = normalize(value)
+        return aliases.get(key, key)
+
+    known = {key_for(s) for s in resume.get("skills", [])}
     scores = {}
     for attempt in attempts:
         for topic, score in attempt.get("topics", {}).items():
-            scores.setdefault(normalize(topic), score)
+            scores.setdefault(key_for(topic), score)
     rows = {}
     for required, skills in [(True, job.get("required", [])), (False, job.get("preferred", []))]:
         for topic in skills:
-            key = normalize(topic)
+            key = key_for(topic)
             score = scores.get(key)
             status = ("evidenced" if score >= 70 else "weak") if score is not None else ("evidenced" if key in known else "unverified")
             rows.setdefault(key, dict(topic=topic, required=required, status=status, score=score))

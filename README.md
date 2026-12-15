@@ -270,3 +270,7 @@ Approved experience retrieval normalizes company spacing and case, and recognize
 ## License
 
 This project is licensed under the [MIT License](LICENSE).
+
+### Skill name normalization
+
+Live resume and job-description extraction returns document-scoped `skill_forms` metadata: each listed skill's canonical name and established aliases/short forms. This happens in the existing extraction request, without a separate normalization model call. Skill-gap matching uses this saved metadata for resume skills, job requirements and assessment topics. Conflicting abbreviations are not merged, and related technologies must not be treated as synonyms. Existing records without metadata still support case-insensitive exact matching; reanalyze the resume and target to generate metadata. The demo parser reads explicitly labeled skill/requirement lists and does not perform AI normalization. No database migration is required because analyses are stored as JSON.
