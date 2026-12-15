@@ -120,17 +120,25 @@ function Gaps({gaps, onVerify, busy = false}: {gaps?: Gap[]; onVerify?: (topic: 
 
 function TargetSetup({user, refresh, navigate}: {user: User; refresh: () => Promise<void>; navigate: (page: Page) => void}) {
   const upload = useAction();
+  const [resumeUploadAccepted, setResumeUploadAccepted] = useState(false);
   const target = useAction();
+  const previousResumeAfterFailure = Boolean(upload.error && !resumeUploadAccepted && user.resume);
   return <><div className="columns">
     <Card title="Resume analysis"><form onSubmit={event => {
       event.preventDefault(); const form = new FormData(event.currentTarget);
-      void upload.run(async () => {await api('/resumes', 'POST', form); await refresh();});
+      setResumeUploadAccepted(false);
+      void upload.run(async () => {await api('/resumes', 'POST', form); setResumeUploadAccepted(true); await refresh();});
     }}>
       <label>Resume PDF<input type="file" name="file" accept="application/pdf,.pdf" required/></label>
-      <p className="muted">Text-based PDF, up to 5 MB.</p><Alert text={upload.error}/>
+      <p className="muted">Text-based PDF, up to 5 MB. Scanned or image-only PDFs are not supported.</p>
+      <Alert text={upload.error ? resumeUploadAccepted
+        ? 'Your new resume was saved, but the page could not refresh. Reload the page to view its analysis.'
+        : `${upload.error}${previousResumeAfterFailure ? ' The new upload failed. Your previously saved resume remains unchanged.' : ''}` : ''}/>
       <button disabled={upload.busy}><Upload size={17}/>{upload.busy ? 'Analyzing…' : 'Analyze resume'}</button>
     </form>
-      {user.resume && <div className="result"><h3>Extracted skills</h3><div className="tags">{user.resume.skills.map(skill => <Pill key={skill}>{skill}</Pill>)}</div>
+      {user.resume && <div className="result"><h3>{previousResumeAfterFailure ? 'Previously saved resume analysis' : 'Saved resume analysis'}</h3>
+        {previousResumeAfterFailure && <p className="muted">The results below belong to your previously saved resume, not the file that failed to upload.</p>}
+        <h4>Extracted skills</h4><div className="tags">{user.resume.skills.map(skill => <Pill key={skill}>{skill}</Pill>)}</div>
         {!user.resume.skills.length && <p className="muted">No skills extracted.</p>}
         {(['education', 'projects', 'experience', 'certifications'] as const).map(key => user.resume?.[key].length ? <div key={key}><h3 className="capitalize">{key}</h3><List items={user.resume[key]}/></div> : null)}
         {user.resume.cgpa != null && <p>CGPA {user.resume.cgpa}</p>}</div>}
