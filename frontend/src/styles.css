@@ -140,9 +140,7 @@ nav button[aria-current]::before { position: absolute; left: 0; top: 10px; botto
 .sample-answer > .muted { margin-bottom: 20px; font-size: 13px; }
 .sample-answer-section + .sample-answer-section { margin-top: 24px; }
 .sample-answer-section > h4 { margin: 0 0 12px; font-size: 14px; color: var(--primary); }
-.review-section-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
-.review-section-header h5 { margin: 0; }
-.review-section-header button { flex-shrink: 0; padding: 6px 12px; font-size: 13px; }
+.review-toggle { flex-shrink: 0; margin-left: auto; padding: 6px 12px; font-size: 13px; }
 @media (max-width: 560px) { .interview-prompt, .sample-answer { padding: 16px; } }
 table { width: 100%; border-collapse: collapse; margin-bottom: 16px; text-align: start; font-size: 14px; }
 th, td { padding: 16px; border-bottom: 1px solid var(--border); }

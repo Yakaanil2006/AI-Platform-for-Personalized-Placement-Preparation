@@ -179,7 +179,7 @@ function SkillGaps({user}: {user: User}) {
         <button className="secondary" disabled={action.busy} onClick={() => void action.run(() => start(session.focus_skill!))}>Verify again</button></>}
     </Card>}
     {!!session?.turns.length && <Card title={`Questions and answers · ${session.focus_skill}`}>
-      <p className="muted">{session.turns.length} of {session.question_count ?? 3} questions evaluated in this verification session. Review each question, your answer, feedback, and sample answer below. Use Show or Hide to control individual sections.</p>
+      <p className="muted">{session.turns.length} of {session.question_count ?? 3} questions evaluated in this verification session. Review each question, your answer, feedback, and sample answer below. Use Show or Hide on each result to expand or collapse its complete review.</p>
       {session.turns.map((turn, index) => <InterviewReview key={`${session.id}-${turn.question.id}`} turn={turn} number={index + 1}/>)}
     </Card>}
     <Card title="Your skills"><Gaps gaps={skills.data} busy={action.busy || skills.loading || verification.loading} onVerify={topic => void action.run(() => start(topic))}/>
@@ -189,31 +189,25 @@ function SkillGaps({user}: {user: User}) {
   </>;
 }
 
-function ReviewSection({title, children, className = 'assessment-feedback-section'}: {title: string; children: ReactNode; className?: string}) {
-  const [visible, setVisible] = useState(true);
-  const contentId = useId();
-  return <section className={className}>
-    <div className="review-section-header"><h5>{title}</h5>
-      <button className="secondary" type="button" aria-expanded={visible} aria-controls={contentId}
-        aria-label={`${visible ? 'Hide' : 'Show'} ${title.toLowerCase()}`} onClick={() => setVisible(value => !value)}>
-        {visible ? 'Hide' : 'Show'}
-      </button>
-    </div>
-    <div id={contentId} hidden={!visible}>{children}</div>
-  </section>;
-}
-
 function InterviewReview({turn, number}: {turn: Interview['turns'][number]; number: number}) {
   const feedback = turn.feedback;
+  const [visible, setVisible] = useState(true);
+  const reviewId = useId();
   return <section className="assessment-feedback interview-review" aria-label={`Question ${number} answer review`}>
-    <header className="assessment-feedback-header"><div><h4>Question {number} result</h4><p>{turn.question.topic} · Answer review</p></div><div className="assessment-feedback-score"><strong>{feedback.score}%</strong><span>Score</span></div></header>
-    <ReviewSection key={`${turn.question.id}-question`} title="Question reviewed"><StructuredContent text={turn.question.prompt}/></ReviewSection>
-    <ReviewSection key={`${turn.question.id}-answer`} title="Your submitted answer"><p className="preserve">{turn.answer}</p></ReviewSection>
+    <header className="assessment-feedback-header"><div><h4>Question {number} result</h4><p>{turn.question.topic} · Answer review</p></div><div className="assessment-feedback-score"><strong>{feedback.score}%</strong><span>Score</span></div>
+      <button type="button" className="secondary review-toggle" aria-expanded={visible} aria-controls={reviewId}
+        aria-label={`${visible ? 'Hide' : 'Show'} complete review for question ${number}: ${turn.question.topic}`}
+        onClick={() => setVisible(value => !value)}>{visible ? 'Hide' : 'Show'}</button>
+    </header>
+    <div id={reviewId} hidden={!visible}>
+    <div className="assessment-feedback-section"><h5>Question reviewed</h5><StructuredContent text={turn.question.prompt}/></div>
+    <div className="assessment-feedback-section"><h5>Your submitted answer</h5><p className="preserve">{turn.answer}</p></div>
     <AnswerExplanation explanation={feedback.explanation} steps={feedback.steps}/>
     {!!feedback.strengths?.length && <div className="assessment-feedback-section"><h5>What you did well</h5><List items={feedback.strengths}/></div>}
     {!!feedback.improvements?.length && <div className="assessment-feedback-section"><h5>What to improve</h5><List items={feedback.improvements}/></div>}
-    {(feedback.sample_sections?.length || feedback.sample_answer) ? <ReviewSection key={`${turn.question.id}-sample`} title="Sample answer" className="sample-answer"><p className="muted">A reference approach to compare with your response</p>
-      {feedback.sample_sections?.length ? feedback.sample_sections.map((section, index) => <section className="sample-answer-section" key={index}><h4>{section.title.replace(/:$/, '')}</h4><StructuredContent text={section.content}/></section>) : <StructuredContent text={feedback.sample_answer!}/>}</ReviewSection> : null}
+    {(feedback.sample_sections?.length || feedback.sample_answer) ? <div className="sample-answer"><h5>Sample answer</h5><p className="muted">A reference approach to compare with your response</p>
+      {feedback.sample_sections?.length ? feedback.sample_sections.map((section, index) => <section className="sample-answer-section" key={index}><h4>{section.title.replace(/:$/, '')}</h4><StructuredContent text={section.content}/></section>) : <StructuredContent text={feedback.sample_answer!}/>}</div> : null}
+    </div>
   </section>;
 }
 
