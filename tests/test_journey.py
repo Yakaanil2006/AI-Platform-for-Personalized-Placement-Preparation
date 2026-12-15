@@ -369,16 +369,19 @@ def test_interview_feedback_schema_supports_structured_reference(monkeypatch):
             return self
         def invoke(self, messages):
             return {"score": 85, "strengths": ["Explained complement lookup"], "improvements": ["Discuss duplicates"],
+                    "domain": "Algorithms", "rubric": [
+                        {"criterion": "Algorithm correctness", "max_marks": 70, "awarded_marks": 60, "rationale": "Sound map approach."},
+                        {"criterion": "Complexity and edge cases", "max_marks": 30, "awarded_marks": 25, "rationale": "Missing duplicate handling."}],
                     "explanation": "A sound approach with a missing edge case.",
-                    "steps": ["The hash map approach is appropriate.", "Explain how duplicate values are handled."],
-                    "sample_answer": "Approach:\nStore each value and index in a hash map.\n\nComplexity:\nO(n) time and O(n) space.",
+                    "steps": ["The hash map approach is appropriate.", "Explain how duplicate values are handled.", "State time and space complexity."],
+                    "sample_answer": "",
                     "sample_sections": [{"title": "Approach", "content": "Store each value and index in a hash map."},
                                         {"title": "Complexity", "content": "O(n) time and O(n) space."}]}
     monkeypatch.setattr(coach, "DEMO", False)
     monkeypatch.setattr(coach, "model", lambda: Responder())
     result = coach.feedback("interview", {"prompt": "Explain two sum.", "topic": "DSA", "answer": "Use a map."})
-    assert result["score"] == 85 and len(result["steps"]) == 2
-    assert "Approach:\n" in result["sample_answer"]
+    assert result["score"] == 85 and len(result["steps"]) == 3
+    assert result["sample_answer"] == ""
     assert [section["title"] for section in result["sample_sections"]] == ["Approach", "Complexity"]
 
 

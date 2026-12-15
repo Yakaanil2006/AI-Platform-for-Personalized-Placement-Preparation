@@ -9,7 +9,7 @@ from typing import Annotated, Literal, TypedDict
 from fastapi import HTTPException
 import httpx
 from langgraph.graph import END, START, StateGraph
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 
 from .db import Chunk, DEMO, Experience
@@ -47,10 +47,36 @@ class AnswerSection(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
 
 
+class RubricCriterion(BaseModel):
+    criterion: str = Field(min_length=1, max_length=150)
+    max_marks: int = Field(ge=1, le=100, strict=True)
+    awarded_marks: int = Field(ge=0, le=100, strict=True)
+    rationale: str = Field(min_length=1, max_length=700)
+
+
+def validate_interview_score(rubric, score):
+    if sum(item.max_marks for item in rubric) != 100:
+        raise ValueError("Interview rubric maximum marks must total exactly 100.")
+    names = [" ".join(item.criterion.split()).casefold() for item in rubric]
+    if len(set(names)) != len(names) or not all(names):
+        raise ValueError("Interview rubric criteria must be nonempty and unique.")
+    if any(item.awarded_marks > item.max_marks for item in rubric):
+        raise ValueError("Awarded marks cannot exceed a criterion's maximum.")
+    if sum(item.awarded_marks for item in rubric) != score:
+        raise ValueError("Interview score must equal the sum of awarded criterion marks.")
+
+
 class InterviewFeedback(Feedback):
-    steps: list[Annotated[str, Field(min_length=1, max_length=700)]] = Field(default_factory=list, max_length=8)
-    sample_answer: str = Field(default="", max_length=5000)
+    domain: str = Field(min_length=1, max_length=150)
+    rubric: list[RubricCriterion] = Field(min_length=1, max_length=10)
+    steps: list[Annotated[str, Field(min_length=1, max_length=700)]] = Field(min_length=3, max_length=5)
+    sample_answer: Annotated[str, Field(max_length=0)] = ""
     sample_sections: list[AnswerSection] = Field(min_length=2, max_length=6)
+
+    @model_validator(mode="after")
+    def validate_rubric(self):
+        validate_interview_score(self.rubric, self.score)
+        return self
 
 
 class Question(BaseModel):
@@ -166,6 +192,21 @@ def feedback(kind, data):
         "coding": "Review the code statically for probable correctness, complexity and edge cases. Do not claim execution.",
         "communication": "Assess written clarity, organization, grammar and relevance against the prompt.",
         "interview": "Assess answer accuracy, completeness and clarity against the prompt. "
+                     "First understand the question and identify its domain. Before judging the student's answer, "
+                     "create a question-specific rubric based only on the question's requirements, not answer quality. "
+                     "Return domain and rubric; each criterion must contain criterion, max_marks, awarded_marks, and rationale. "
+                     "Choose distinct, non-overlapping criteria appropriate to this particular question. "
+                     "Possible considerations include definitions/mechanisms/comparisons for concepts; correctness, logic, "
+                     "edge cases and complexity for algorithms; query semantics, joins, aggregation and NULL handling for SQL; "
+                     "concepts, mathematical reasoning and metrics for ML; architecture, scalability, reliability and "
+                     "trade-offs for system design. These are examples, not a fixed checklist: assess only applicable requirements. "
+                     "Assign integer maximum marks totaling exactly 100. Evaluate each criterion independently, "
+                     "awarding integer partial marks for partially correct work and explaining each award. "
+                     "Accept technically equivalent explanations and valid alternative approaches. Do not deduct for "
+                     "the same underlying mistake multiple times or require unstated, unnecessary details. "
+                     "Calculate the final score as the sum of awarded_marks and verify it matches the rubric. "
+                     "Do not artificially inflate or reduce scores or reserve marks: a fully correct and complete "
+                     "answer satisfying all question requirements must receive 100/100. "
                      "Return steps as 3 to 5 short, separate feedback points explaining the assessment. "
                      "Return sample_sections: a correct, self-contained reference answer split into 2 to 6 sections, "
                      "each with a short title and content. Leave the legacy sample_answer field empty. "
@@ -188,8 +229,12 @@ def feedback(kind, data):
                     improvements=["Explain your approach with a concrete example and discuss an edge case or outcome."],
                     explanation="Simulated rubric based on response detail and topic cues.")
         if kind == "interview":
-            result.update(steps=["Review whether the answer addresses the question.", "Use a concrete example and explain trade-offs."],
-                          sample_answer=f"Demo answer outline:\nDefine {data.get('topic', 'the topic')}, describe an approach, work through an example, and explain relevant limitations. This is a simulated outline, not a live-model solution.",
+            result.update(domain="Demo simulation",
+                          rubric=[dict(criterion="Simulated response detail and topic cues", max_marks=100,
+                                       awarded_marks=score, rationale="Demo-only heuristic; not a live question-specific evaluation.")],
+                          steps=["Review whether the answer addresses the question.", "Use a concrete example and explain trade-offs.",
+                                 "This feedback is simulated; live mode uses a question-specific rubric."],
+                          sample_answer="",
                           sample_sections=[{"title": "Demo answer outline", "content": f"Define {data.get('topic', 'the topic')}, explain the approach, and illustrate it with a concrete example."},
                                            {"title": "Trade-offs and limitations", "content": "Discuss edge cases and relevant limitations. This is a simulated outline, not a live-model solution."}])
         return result
