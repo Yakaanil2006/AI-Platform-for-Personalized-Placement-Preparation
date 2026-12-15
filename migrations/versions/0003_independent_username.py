@@ -19,6 +19,10 @@ def upgrade():
     op.execute("ALTER TABLE users ALTER COLUMN username DROP EXPRESSION")
     op.alter_column("users", "username", nullable=False)
     op.create_unique_constraint("uq_users_username", "users", ["username"])
+    create_sync_trigger()
+
+
+def create_sync_trigger():
     op.execute("""
         CREATE FUNCTION sync_user_login_identifiers() RETURNS trigger
         LANGUAGE plpgsql AS $$
