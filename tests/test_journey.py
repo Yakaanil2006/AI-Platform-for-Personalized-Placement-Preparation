@@ -47,7 +47,7 @@ def test_missing_login_prompts_registration_without_creating_user():
     credentials = {"email": "missing-login@example.test", "password": "demo-password"}
     with TestClient(main.app) as client:
         result = request(client, "POST", "/auth/login", 401, json=credentials)
-        assert result["detail"] == "No account found. Please create an account."
+        assert result["detail"] == "No account found for this username. Please create an account."
         request(client, "GET", "/profile", 401)
         with Session() as db:
             assert db.scalar(select(User).where(User.email == credentials["email"])) is None
@@ -56,8 +56,51 @@ def test_missing_login_prompts_registration_without_creating_user():
         request(client, "POST", "/auth/logout", 204)
         wrong = request(client, "POST", "/auth/login", 401,
                         json={**credentials, "password": "wrong-password"})
-        assert wrong["detail"] == "Email or password is incorrect."
+        assert wrong["detail"] == "Username or password is incorrect."
         assert request(client, "POST", "/auth/login", json=credentials)["id"] == registered["id"]
+
+
+@pytest.mark.parametrize("username", ["", "ab", "bad name", "@first", "name@example.com", "a" * 51, "<script>"])
+def test_registration_rejects_invalid_usernames(username):
+    with TestClient(main.app) as client:
+        result = request(client, "POST", "/auth/register", 422, json={
+            "username": username, "password": "demo-password", "name": "Username check", "role": "student"})
+        assert "Choose a username" in result["detail"][0]["msg"]
+
+
+def test_username_registration_login_and_duplicate_checks():
+    with TestClient(main.app) as client:
+        credentials = {"username": "Yaka.Anil_2006", "password": "demo-password"}
+        user = request(client, "POST", "/auth/register", 201, json={**credentials, "name": "Student", "role": "student"})
+        assert user["username"] == "yaka.anil_2006" and user["role"] == "student"
+        request(client, "POST", "/auth/logout", 204)
+        logged_in = request(client, "POST", "/auth/login", json={**credentials, "username": " YAKA.ANIL_2006 "})
+        assert logged_in["id"] == user["id"]
+        duplicate = request(client, "POST", "/auth/register", 409, json={**credentials, "name": "Duplicate", "role": "senior"})
+        assert "username is already in use" in duplicate["detail"]
+        request(client, "POST", "/auth/register", 422, json={"username": "unauthorized-admin", "password": "demo-password", "name": "Wrong role", "role": "administrator"})
+
+
+def test_existing_administrator_email_remains_a_valid_username():
+    from sqlalchemy import select
+    with TestClient(main.app) as client:
+        with Session() as db:
+            administrator = User(email="admin@example.com", name="Administrator", role="administrator",
+                                 password=main.PASSWORDS.hash("existing-admin-password"))
+            db.add(administrator)
+            db.commit()
+            original_id, original_hash = administrator.id, administrator.password
+        for field in ("username", "email"):
+            logged_in = request(client, "POST", "/auth/login", json={field: "admin@example.com", "password": "existing-admin-password"})
+            assert logged_in["id"] == original_id
+            assert logged_in["username"] == "admin@example.com"
+            assert logged_in["role"] == "administrator"
+            assert request(client, "GET", "/profile")["role"] == "administrator"
+            request(client, "POST", "/auth/logout", 204)
+        with Session() as db:
+            stored = db.scalar(select(User).where(User.email == "admin@example.com"))
+            assert stored.password == original_hash and stored.role == "administrator"
+
 
 
 def test_student_journey():

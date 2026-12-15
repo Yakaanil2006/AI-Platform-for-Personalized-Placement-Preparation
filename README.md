@@ -14,6 +14,8 @@ Students often use separate tools for coding, aptitude, communication, and inter
 
 ## Preparation workflow
 
+New accounts register with a username of 3–50 letters, numbers, dots, underscores or hyphens, starting with a letter or number. Sign-in and Profile display Username. Existing email-based accounts, including administrator accounts such as `admin@example.com`, continue using their original email address in the Username field with the same password and role. The backend keeps the legacy unique `users.email` column as the account identifier, so no database migration or account recreation is required; API requests using the old `email` key remain supported, and responses retain the legacy `email` field alongside `username`. Public registration still permits only student/senior roles. The privileged administrator/moderator CLI and its `--email` argument remain compatible.
+
 1. **Register and sign in:** credentials are checked and a database-backed session is created.
 2. **Upload a resume and save a target:** text is extracted from a text-based PDF; AI extracts resume facts and required/preferred job skills.
 3. **Review skill gaps:** compare requirements with resume claims and assessment evidence. Skills appear as evidenced, weak, or unverified.

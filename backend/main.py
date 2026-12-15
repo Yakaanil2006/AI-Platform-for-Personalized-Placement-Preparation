@@ -1,6 +1,7 @@
 import hashlib
 import io
 import os
+import re
 import secrets
 import time
 from collections import Counter
@@ -14,7 +15,8 @@ from argon2.exceptions import VerifyMismatchError
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 from pypdf import PdfReader
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -114,7 +116,7 @@ def sign_in(db, user, response, request):
 
 
 def profile(user):
-    return dict(id=user.id, name=user.name, email=user.email, role=user.role, profile=user.profile,
+    return dict(id=user.id, name=user.name, username=user.email, email=user.email, role=user.role, profile=user.profile,
                 target=user.target or None, resume=user.resume.get("analysis"), demo=DEMO)
 
 
@@ -127,13 +129,41 @@ Long = Annotated[str, Field(min_length=1, max_length=12000)]
 
 
 class Credentials(Input):
-    email: Annotated[str, Field(max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")]
+    username: Annotated[str, Field(max_length=254, validation_alias=AliasChoices("username", "email"))]
     password: Annotated[str, Field(min_length=8, max_length=128)]
+
+    @field_validator("username", mode="before")
+    @classmethod
+    def valid_identifier(cls, value):
+        if not isinstance(value, str):
+            raise PydanticCustomError("username_format", "Enter a valid username.")
+        value = value.strip()
+        if not value:
+            raise PydanticCustomError("username_required", "Enter your username.")
+        if len(value) > 254 or any(character.isspace() or ord(character) < 32 for character in value):
+            raise PydanticCustomError("username_format", "Enter a username without spaces, up to 254 characters.")
+        return value
 
 
 class Registration(Credentials):
     name: Short
     role: Literal["student", "senior"] = "student"
+
+    @model_validator(mode="before")
+    @classmethod
+    def registration_identifier(cls, data):
+        if not isinstance(data, dict):
+            return data
+        if "username" in data:
+            value = data["username"]
+            if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{2,49}", value.strip()):
+                raise PydanticCustomError("username_format", "Choose a username with 3–50 letters, numbers, dots, underscores or hyphens, starting with a letter or number.")
+        elif "email" in data:
+            # Compatibility with older clients; new forms register usernames only.
+            value = data["email"]
+            if not isinstance(value, str) or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", value.strip()):
+                raise PydanticCustomError("username_format", "Enter a valid username or existing account identifier.")
+        return data
 
 
 class ProfilePatch(Input):
@@ -187,10 +217,10 @@ def health(db: Db):
 
 @app.post("/api/auth/register", status_code=201)
 def register(data: Registration, db: Db, response: Response, request: Request):
-    email = data.email.lower()
-    if db.scalar(select(User.id).where(User.email == email)):
-        raise HTTPException(409, "An account already uses this email.")
-    user = User(email=email, name=data.name, role=data.role, password=PASSWORDS.hash(data.password))
+    identifier = data.username.lower()
+    if db.scalar(select(User.id).where(User.email == identifier)):
+        raise HTTPException(409, "This username is already in use. Please sign in or choose another.")
+    user = User(email=identifier, name=data.name, role=data.role, password=PASSWORDS.hash(data.password))
     db.add(user)
     db.flush()
     return sign_in(db, user, response, request)
@@ -198,14 +228,14 @@ def register(data: Registration, db: Db, response: Response, request: Request):
 
 @app.post("/api/auth/login")
 def login(data: Credentials, db: Db, response: Response, request: Request):
-    user = db.scalar(select(User).where(User.email == data.email.lower()))
+    user = db.scalar(select(User).where(User.email == data.username.lower()))
     try:
         PASSWORDS.verify(user.password if user else DUMMY_PASSWORD, data.password)
     except VerifyMismatchError:
-        message = "Email or password is incorrect." if user else "No account found. Please create an account."
+        message = "Username or password is incorrect." if user else "No account found for this username. Please create an account."
         raise HTTPException(401, message) from None
     if not user:
-        raise HTTPException(401, "No account found. Please create an account.")
+        raise HTTPException(401, "No account found for this username. Please create an account.")
     if PASSWORDS.check_needs_rehash(user.password):
         user.password = PASSWORDS.hash(data.password)
     return sign_in(db, user, response, request)

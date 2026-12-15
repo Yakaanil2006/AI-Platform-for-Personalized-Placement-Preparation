@@ -70,6 +70,7 @@ class Base(DeclarativeBase):
 class User(Base):
     __tablename__ = "users"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: uuid4().hex)
+    # Legacy column name retained: stores the unique username / existing login identifier.
     email: Mapped[str] = mapped_column(String(254), unique=True)
     password: Mapped[str] = mapped_column(Text)
     role: Mapped[str] = mapped_column(String(16))

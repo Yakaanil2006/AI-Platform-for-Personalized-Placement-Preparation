@@ -8,6 +8,7 @@ import {InterviewAnswer} from './InterviewAnswer';
 import {waitForServer} from './serverStartup';
 import {StructuredContent} from './StructuredContent';
 import {AnswerExplanation} from './AnswerExplanation';
+import {authPayload, usernameError} from './usernameValidation';
 
 const navigation = [
   ['overview', 'Overview', LayoutGrid], ['target', 'Resume & target', TargetIcon], ['skills', 'Skill gaps', ShieldCheck], ['coding', 'Coding', Code2],
@@ -61,6 +62,7 @@ function Loading({show}: {show: boolean}) {return show ? <p role="status" classN
 function Auth({onUser}: {onUser: (user: User) => void}) {
   const [register, setRegister] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [usernameIssue, setUsernameIssue] = useState('');
   const action = useAction();
   return <main className="auth"><div className="auth-intro"><Logo/><div className="auth-story"><p className="eyebrow">Your placement workspace</p><h1>Prepare for the role<br/> you want</h1><p>Understand your skill gaps, practice with an adaptive AI coach, and learn from senior interview experiences.</p>
       <div className="preparation-outline"><p>Your preparation, connected</p><ol>
@@ -70,16 +72,21 @@ function Auth({onUser}: {onUser: (user: User) => void}) {
       </ol></div></div><p className="auth-footnote">A focused space for your next step</p></div>
     <div className="auth-form"><Card title={register ? 'Create your account' : 'Sign in'}>
       <p className="auth-caption">{register ? 'Set up your placement preparation workspace.' : 'Continue your placement preparation.'}</p>
-      <form onSubmit={event => {const payload = values(event); void action.run(async () => onUser(await api<User>('/auth/' + (register ? 'register' : 'login'), 'POST', payload)));}}>
-        {register && <label>Name<input name="name" autoComplete="name" required maxLength={100}/></label>}
-        <label>Email<input name="email" type="email" autoComplete="email" required/></label>
+      <form onSubmit={event => {const payload = values(event); const issue = usernameError(String(payload.username || ''), register); setUsernameIssue(issue); if (issue) return; payload.username = String(payload.username).trim(); void action.run(async () => onUser(await api<User>('/auth/' + (register ? 'register' : 'login'), 'POST', authPayload(payload, register))));}}>
+        {register && <label>Name<input name="name" autoComplete="name" placeholder="Enter your full name" required maxLength={100}/></label>}
+        <label>Username<input name="username" type="text" autoComplete="username" placeholder={register ? 'Choose a username' : 'Enter your username'} maxLength={register ? 50 : 254} required aria-invalid={Boolean(usernameIssue)} aria-describedby={usernameIssue ? 'auth-username-error' : undefined}
+          onBlur={event => setUsernameIssue(usernameError(event.currentTarget.value, register))}
+          onChange={event => {if (usernameIssue) setUsernameIssue(usernameError(event.currentTarget.value, register));}}
+          onInvalid={event => {event.preventDefault(); setUsernameIssue(usernameError(event.currentTarget.value, register) || 'Enter your username.'); event.currentTarget.focus();}}/></label>
+        {usernameIssue && <p id="auth-username-error" className="error" role="alert">{usernameIssue}</p>}
+        {register && <p className="muted">Use 3–50 letters, numbers, dots, underscores or hyphens; start with a letter or number.</p>}
         <label htmlFor="auth-password">Password</label>
-        <div className="password-field"><input id="auth-password" name="password" type={showPassword ? 'text' : 'password'} autoComplete={register ? 'new-password' : 'current-password'} minLength={8} maxLength={128} required/>
+        <div className="password-field"><input id="auth-password" name="password" type={showPassword ? 'text' : 'password'} autoComplete={register ? 'new-password' : 'current-password'} placeholder={register ? 'Create a password (at least 8 characters)' : 'Enter your password'} minLength={8} maxLength={128} required/>
           <button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} title={showPassword ? 'Hide password' : 'Show password'} aria-controls="auth-password" aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)}>{showPassword ? <EyeOff size={20} aria-hidden="true"/> : <Eye size={20} aria-hidden="true"/>}</button></div>
         {register && <label>Account type<select name="role"><option value="student">Student preparing for placements</option><option value="senior">Senior sharing experiences</option></select></label>}
         <Alert text={action.error}/><button disabled={action.busy}>{action.busy ? 'Please wait…' : register ? 'Create account' : 'Sign in'}</button>
       </form>
-      <button className={!register && action.error === 'No account found. Please create an account.' ? 'secondary' : 'text-button'} onClick={() => {setRegister(!register); setShowPassword(false); action.clearError();}}>{register ? 'Already have an account? Sign in' : action.error === 'No account found. Please create an account.' ? 'Create account' : 'New here? Create an account'}</button>
+      <button className={!register && action.error === 'No account found for this username. Please create an account.' ? 'secondary' : 'text-button'} onClick={() => {setRegister(!register); setShowPassword(false); setUsernameIssue(''); action.clearError();}}>{register ? 'Already have an account? Sign in' : action.error === 'No account found for this username. Please create an account.' ? 'Create account' : 'New here? Create an account'}</button>
     </Card></div></main>;
 }
 
@@ -336,7 +343,7 @@ function Profile({user, setUser}: {user: User; setUser: (user: User) => void}) {
   const [saved, setSaved] = useState(false);
   return <Card title="Account details"><form onSubmit={event => {const fields = values(event); void action.run(async () => {setUser(await api('/profile','PATCH',fields)); setSaved(true);});}}>
     <label>Name<input name="name" defaultValue={user.name} required maxLength={100}/></label>
-    <label>Email<input value={user.email} disabled/></label>
+    <label>Username<input value={user.username || user.email} disabled/></label>
     <label>Program<input name="program" defaultValue={user.profile.program} maxLength={120}/></label>
     <label>Graduation year<input name="graduation" defaultValue={user.profile.graduation} maxLength={20}/></label>
     <Alert text={action.error}/><button disabled={action.busy}>Save profile</button>{saved && <p role="status">Profile saved.</p>}

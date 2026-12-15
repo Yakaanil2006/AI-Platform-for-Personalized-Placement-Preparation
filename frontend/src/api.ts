@@ -1,6 +1,6 @@
 export type Target = {id: string; company: string; role: string; description: string; analysis: {required: string[]; preferred: string[]; responsibilities: string[]}};
 export type Resume = {skills: string[]; projects: string[]; education: string[]; experience: string[]; certifications: string[]; cgpa: number | null};
-export type User = {name: string; email: string; role: 'student' | 'senior' | 'moderator' | 'administrator'; demo: boolean; target: Target | null; resume: Resume | null; profile: {program?: string; graduation?: string}};
+export type User = {name: string; username: string; email: string; role: 'student' | 'senior' | 'moderator' | 'administrator'; demo: boolean; target: Target | null; resume: Resume | null; profile: {program?: string; graduation?: string}};
 export type Gap = {topic: string; required: boolean; status: string; score: number | null};
 export type Feedback = {score: number; explanation: string; steps?: string[]; sample_answer?: string; sample_sections?: {title: string; content: string}[]; strengths?: string[]; improvements?: string[]; topics?: Record<string, number>; method?: string; results?: {id: string; topic: string; correct: boolean; correct_choice: number; explanation: string}[]};
 export type Catalog = {coding: {id: string; title: string; topic: string; prompt: string; example: string}[]; aptitude: {id: string; topic: string; prompt: string; choices: string[]}[]; communication: string};
