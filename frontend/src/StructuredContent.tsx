@@ -1,4 +1,5 @@
 import type {ReactNode} from 'react';
+import {fencedCodeContent} from './codeBlocks';
 
 const headings = 'Task|Question|Context|What to cover|Example\\s*\\d*|Worked example|Constraints|Follow-up|Input|Output|Explanation|Approach|Key idea|Algorithm|Time complexity|Space complexity|Complexity|Conclusion|Demo answer outline';
 const headingLine = new RegExp(`^(${headings}):$`, 'i');
@@ -11,9 +12,12 @@ export function StructuredContent({text, className = ''}: {text: string; classNa
   }
   // Format headings in older single-paragraph prompts as well as new sectioned text.
   // Never alter line breaks, indentation, or punctuation inside fenced code.
-  for (const chunk of text.replace(/\r\n/g, '\n').split(/(```[\s\S]*?```)/g)) {
+  for (const chunk of text.replace(/\r\n/g, '\n').split(/(```[\s\S]*?(?:```|$))/g)) {
     if (chunk.startsWith('```')) {
-      blocks.push(<pre key={blocks.length}><code>{chunk.replace(/^```[^\n]*\n?/, '').replace(/```$/, '').trimEnd()}</code></pre>);
+      const code = fencedCodeContent(chunk);
+      blocks.push(code.trim()
+        ? <pre key={blocks.length}><code>{code}</code></pre>
+        : <p className="muted" key={blocks.length}>No code was included in this saved example.</p>);
       continue;
     }
     const normalized = chunk.replace(/\*\*([^*]+)\*\*/g, '$1')

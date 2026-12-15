@@ -1,4 +1,4 @@
-import React, {useEffect, useState, type FormEvent, type ReactNode} from 'react';
+import React, {useEffect, useId, useState, type FormEvent, type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {LayoutGrid, Target as TargetIcon, Code2, ListChecks, MessageSquareText, AudioLines, BookOpenText, CalendarDays, ChartNoAxesCombined, UserRound, LogOut, BriefcaseBusiness, Menu, Check, Upload, GraduationCap, Search, ShieldCheck, Eye, EyeOff, ArrowUpRight} from 'lucide-react';
 import {api, type Catalog, type Experience, type Feedback, type Gap, type Interview, type Report, type Roadmap, type SearchResult, type Source, type User} from './api';
@@ -187,6 +187,7 @@ function SkillGaps({user}: {user: User}) {
   </>;
 }
 
+<<<<<<< Updated upstream
 function FeedbackCard({feedback, catalog}: {feedback: Feedback; catalog?: Catalog}) {
   return <Card title="Feedback"><div className="score">{feedback.score}%</div>{feedback.method && <Pill>{feedback.method}</Pill>}
     <p>{feedback.explanation}</p>
@@ -195,19 +196,33 @@ function FeedbackCard({feedback, catalog}: {feedback: Feedback; catalog?: Catalo
     {feedback.topics && <div className="tags">{Object.entries(feedback.topics).map(([topic, score]) => <Pill key={topic}>{topic} · {score}%</Pill>)}</div>}
     {feedback.results?.map(row => <p key={row.id}><strong>{row.topic} · {row.correct ? 'Correct' : 'Incorrect'}</strong><br/>{row.explanation} {catalog?.aptitude.find(item => item.id === row.id)?.choices[row.correct_choice]}</p>)}
   </Card>;
+=======
+function ReviewSection({title, children, className = 'assessment-feedback-section'}: {title: string; children: ReactNode; className?: string}) {
+  const [visible, setVisible] = useState(true);
+  const contentId = useId();
+  return <section className={className}>
+    <div className="review-section-header"><h5>{title}</h5>
+      <button className="secondary" type="button" aria-expanded={visible} aria-controls={contentId}
+        aria-label={`${visible ? 'Hide' : 'Show'} ${title.toLowerCase()}`} onClick={() => setVisible(value => !value)}>
+        {visible ? 'Hide' : 'Show'}
+      </button>
+    </div>
+    <div id={contentId} hidden={!visible}>{children}</div>
+  </section>;
+>>>>>>> Stashed changes
 }
 
 function InterviewReview({turn, number}: {turn: Interview['turns'][number]; number: number}) {
   const feedback = turn.feedback;
   return <section className="assessment-feedback interview-review" aria-label={`Question ${number} answer review`}>
     <header className="assessment-feedback-header"><div><h4>Question {number} result</h4><p>{turn.question.topic} · Answer review</p></div><div className="assessment-feedback-score"><strong>{feedback.score}%</strong><span>Score</span></div></header>
-    <details className="reviewed-question"><summary>Question reviewed</summary><StructuredContent text={turn.question.prompt}/></details>
-    <div className="assessment-feedback-section"><h5>Your submitted answer</h5><p className="preserve">{turn.answer}</p></div>
+    <ReviewSection key={`${turn.question.id}-question`} title="Question reviewed"><StructuredContent text={turn.question.prompt}/></ReviewSection>
+    <ReviewSection key={`${turn.question.id}-answer`} title="Your submitted answer"><p className="preserve">{turn.answer}</p></ReviewSection>
     <AnswerExplanation explanation={feedback.explanation} steps={feedback.steps}/>
     {!!feedback.strengths?.length && <div className="assessment-feedback-section"><h5>What you did well</h5><List items={feedback.strengths}/></div>}
     {!!feedback.improvements?.length && <div className="assessment-feedback-section"><h5>What to improve</h5><List items={feedback.improvements}/></div>}
-    {(feedback.sample_sections?.length || feedback.sample_answer) ? <div className="sample-answer"><h5>Sample answer</h5><p className="muted">A reference approach to compare with your response</p>
-      {feedback.sample_sections?.length ? feedback.sample_sections.map((section, index) => <section className="sample-answer-section" key={index}><h4>{section.title.replace(/:$/, '')}</h4><StructuredContent text={section.content}/></section>) : <StructuredContent text={feedback.sample_answer!}/>}</div> : null}
+    {(feedback.sample_sections?.length || feedback.sample_answer) ? <ReviewSection key={`${turn.question.id}-sample`} title="Sample answer" className="sample-answer"><p className="muted">A reference approach to compare with your response</p>
+      {feedback.sample_sections?.length ? feedback.sample_sections.map((section, index) => <section className="sample-answer-section" key={index}><h4>{section.title.replace(/:$/, '')}</h4><StructuredContent text={section.content}/></section>) : <StructuredContent text={feedback.sample_answer!}/>}</ReviewSection> : null}
   </section>;
 }
 
