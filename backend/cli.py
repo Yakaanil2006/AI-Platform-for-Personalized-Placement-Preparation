@@ -5,7 +5,7 @@ import re
 from argon2 import PasswordHasher
 from sqlalchemy import select
 
-from .db import Base, DEMO, Session, User, engine
+from .db import DEMO, Session, User, initialize_demo_schema
 
 
 def main():
@@ -22,7 +22,7 @@ def main():
     if not 8 <= len(password) <= 128 or password != getpass.getpass("Confirm password: "):
         parser.error("Passwords must match and contain 8–128 characters.")
     if DEMO:
-        Base.metadata.create_all(engine)
+        initialize_demo_schema()
     with Session.begin() as db:
         if db.scalar(select(User.id).where(User.email == email)):
             parser.error("Email is already registered.")

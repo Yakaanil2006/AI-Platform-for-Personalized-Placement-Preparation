@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from dotenv import load_dotenv
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, ForeignKey, String, Text, UniqueConstraint, create_engine, event
+from sqlalchemy import Computed, JSON, ForeignKey, String, Text, UniqueConstraint, create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 load_dotenv()
@@ -67,11 +67,24 @@ class Base(DeclarativeBase):
     pass
 
 
+def initialize_demo_schema():
+    if not DEMO:
+        raise RuntimeError("Live schema changes require Alembic migrations.")
+    Base.metadata.create_all(engine)
+    if "username" not in {column["name"] for column in inspect(engine).get_columns("users")}:
+        # SQLite cannot add a STORED generated column to an existing table.
+        with engine.begin() as connection:
+            connection.execute(text(
+                "ALTER TABLE users ADD COLUMN username VARCHAR(254) GENERATED ALWAYS AS (email) VIRTUAL"
+            ))
+
+
 class User(Base):
     __tablename__ = "users"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: uuid4().hex)
     # Legacy column name retained: stores the unique username / existing login identifier.
     email: Mapped[str] = mapped_column(String(254), unique=True)
+    username: Mapped[str] = mapped_column(String(254), Computed("email", persisted=True))
     password: Mapped[str] = mapped_column(Text)
     role: Mapped[str] = mapped_column(String(16))
     name: Mapped[str] = mapped_column(String(100))

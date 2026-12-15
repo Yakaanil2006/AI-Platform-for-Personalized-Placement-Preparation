@@ -25,7 +25,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from .coach import index_experience, retrieve, skill_gaps, workflow
 from .aptitude_syllabus import SYLLABUS, TOPIC_SECTION, canonical_topic, demo_question, fingerprint as aptitude_fingerprint, plan_topics
 from .content import APTITUDE, CODING, COMMUNICATION, SAMPLE
-from .db import Base, DEMO, Experience, Login, Record, Session, User, engine, now
+from .db import DEMO, Experience, Login, Record, Session, User, engine, now, initialize_demo_schema
 
 COOKIE = "placement_session"
 LIFETIME = 60 * 60 * 24 * 7
@@ -37,7 +37,7 @@ DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
 @asynccontextmanager
 async def lifespan(_app):
     if DEMO:
-        Base.metadata.create_all(engine)
+        initialize_demo_schema()
         with Session.begin() as db:
             if not db.get(Experience, "demo-amazon-sde"):
                 sample = Experience(id="demo-amazon-sde", company="Amazon", role="Software Development Engineer",
@@ -116,7 +116,7 @@ def sign_in(db, user, response, request):
 
 
 def profile(user):
-    return dict(id=user.id, name=user.name, username=user.email, email=user.email, role=user.role, profile=user.profile,
+    return dict(id=user.id, name=user.name, username=user.username, email=user.email, role=user.role, profile=user.profile,
                 target=user.target or None, resume=user.resume.get("analysis"), demo=DEMO)
 
 
