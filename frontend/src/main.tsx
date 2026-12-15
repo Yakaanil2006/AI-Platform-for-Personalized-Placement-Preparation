@@ -1,7 +1,7 @@
 import React, {useEffect, useId, useState, type FormEvent, type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {LayoutGrid, Target as TargetIcon, Code2, ListChecks, MessageSquareText, AudioLines, BookOpenText, CalendarDays, ChartNoAxesCombined, UserRound, LogOut, BriefcaseBusiness, Menu, Check, Upload, GraduationCap, Search, ShieldCheck, Eye, EyeOff, ArrowUpRight} from 'lucide-react';
-import {api, type Catalog, type Experience, type Feedback, type Gap, type Interview, type Report, type Roadmap, type SearchResult, type Source, type User} from './api';
+import {api, type Experience, type Gap, type Interview, type Report, type Roadmap, type SearchResult, type Source, type User} from './api';
 import './styles.css';
 import {DynamicTests} from './DynamicTests';
 import {InterviewAnswer} from './InterviewAnswer';
@@ -187,16 +187,6 @@ function SkillGaps({user}: {user: User}) {
   </>;
 }
 
-<<<<<<< Updated upstream
-function FeedbackCard({feedback, catalog}: {feedback: Feedback; catalog?: Catalog}) {
-  return <Card title="Feedback"><div className="score">{feedback.score}%</div>{feedback.method && <Pill>{feedback.method}</Pill>}
-    <p>{feedback.explanation}</p>
-    {feedback.strengths?.length ? <><h3>Strengths</h3><List items={feedback.strengths}/></> : null}
-    {feedback.improvements?.length ? <><h3>What to improve</h3><List items={feedback.improvements}/></> : null}
-    {feedback.topics && <div className="tags">{Object.entries(feedback.topics).map(([topic, score]) => <Pill key={topic}>{topic} · {score}%</Pill>)}</div>}
-    {feedback.results?.map(row => <p key={row.id}><strong>{row.topic} · {row.correct ? 'Correct' : 'Incorrect'}</strong><br/>{row.explanation} {catalog?.aptitude.find(item => item.id === row.id)?.choices[row.correct_choice]}</p>)}
-  </Card>;
-=======
 function ReviewSection({title, children, className = 'assessment-feedback-section'}: {title: string; children: ReactNode; className?: string}) {
   const [visible, setVisible] = useState(true);
   const contentId = useId();
@@ -209,7 +199,6 @@ function ReviewSection({title, children, className = 'assessment-feedback-sectio
     </div>
     <div id={contentId} hidden={!visible}>{children}</div>
   </section>;
->>>>>>> Stashed changes
 }
 
 function InterviewReview({turn, number}: {turn: Interview['turns'][number]; number: number}) {
