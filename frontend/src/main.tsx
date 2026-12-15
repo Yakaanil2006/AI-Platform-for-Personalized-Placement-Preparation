@@ -178,9 +178,7 @@ function SkillGaps({user}: {user: User}) {
       </> : <><p className="score">{session.score}%</p><p>Verification complete · {session.score != null && session.score >= 70 ? 'Evidenced' : 'Needs practice'}. Your skill gaps and readiness report now reflect this assessment.</p>
         <button className="secondary" disabled={action.busy} onClick={() => void action.run(() => start(session.focus_skill!))}>Verify again</button></>}
     </Card>}
-    {!!session?.turns.length && <Card title={`Questions and answers · ${session.focus_skill}`}>
-      {session.turns.map((turn, index) => <InterviewReview key={`${session.id}-${turn.question.id}`} turn={turn} number={index + 1}/>)}
-    </Card>}
+    {!!session?.turns.length && <SkillSessionReview key={session.id} session={session}/>}
     <Card title="Your skills"><Gaps gaps={skills.data} busy={action.busy || skills.loading || verification.loading} onVerify={topic => void action.run(() => start(topic))}/>
       <div className="skill-gap-actions"><button className="secondary" disabled={action.busy} onClick={() => void action.run(async () => skills.setData(await api<Gap[]>('/skill-gaps')))}>Refresh skills</button>
       {user.resume && <button className="secondary" disabled={action.busy} onClick={() => void action.run(async () => skills.setData(await api<Gap[]>('/preparation/analyze', 'POST')))}>Reanalyze profile</button>}</div>
@@ -188,17 +186,32 @@ function SkillGaps({user}: {user: User}) {
   </>;
 }
 
-function InterviewReview({turn, number}: {turn: Interview['turns'][number]; number: number}) {
+function SkillSessionReview({session}: {session: Interview}) {
+  const [visible, setVisible] = useState(true);
+  const sessionReviewId = useId();
+  return <Card>
+    <header className="session-review-header"><h2>Questions and answers · {session.focus_skill}</h2>
+      <button type="button" className="secondary" aria-expanded={visible} aria-controls={sessionReviewId}
+        aria-label={`${visible ? 'Hide' : 'Show'} complete ${session.focus_skill} verification session`}
+        onClick={() => setVisible(value => !value)}>{visible ? 'Hide' : 'Show'}</button>
+    </header>
+    <div id={sessionReviewId} hidden={!visible}>
+      {session.turns.map((turn, index) => <InterviewReview key={turn.question.id} turn={turn} number={index + 1} collapsible={false}/>)}
+    </div>
+  </Card>;
+}
+
+function InterviewReview({turn, number, collapsible = true}: {turn: Interview['turns'][number]; number: number; collapsible?: boolean}) {
   const feedback = turn.feedback;
   const [visible, setVisible] = useState(true);
   const reviewId = useId();
   return <section className="assessment-feedback interview-review" aria-label={`Question ${number} answer review`}>
     <header className="assessment-feedback-header"><div><h4>Question {number} result</h4><p>{turn.question.topic} · Answer review</p></div><div className="assessment-feedback-score"><strong>{feedback.score}%</strong><span>Score</span></div>
-      <button type="button" className="secondary review-toggle" aria-expanded={visible} aria-controls={reviewId}
+      {collapsible && <button type="button" className="secondary review-toggle" aria-expanded={visible} aria-controls={reviewId}
         aria-label={`${visible ? 'Hide' : 'Show'} complete review for question ${number}: ${turn.question.topic}`}
-        onClick={() => setVisible(value => !value)}>{visible ? 'Hide' : 'Show'}</button>
+        onClick={() => setVisible(value => !value)}>{visible ? 'Hide' : 'Show'}</button>}
     </header>
-    <div id={reviewId} hidden={!visible}>
+    <div id={reviewId} hidden={collapsible && !visible}>
     <div className="assessment-feedback-section"><h5>Question reviewed</h5><StructuredContent text={turn.question.prompt}/></div>
     <div className="assessment-feedback-section"><h5>Your submitted answer</h5><p className="preserve">{turn.answer}</p></div>
     <AnswerExplanation explanation={feedback.explanation} steps={feedback.steps}/>
