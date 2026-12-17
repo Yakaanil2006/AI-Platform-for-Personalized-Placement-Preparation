@@ -335,11 +335,22 @@ function MockInterview() {
 function RoadmapView() {
   const {data, setData, loading, error} = useLoad<Roadmap | null>('/roadmaps/current');
   const action = useAction();
+  const [duration, setDuration] = useState(4);
+  const [unit, setUnit] = useState<'weeks' | 'months'>('weeks');
+  useEffect(() => {
+    setDuration(data?.duration ?? 4);
+    setUnit(data?.unit ?? 'weeks');
+  }, [data?.duration, data?.unit]);
   return <>
-    <Card title="Your four-week plan"><Loading show={loading}/><p className="muted">{data ? `${data.tasks.filter(task => task.completed).length} of ${data.tasks.length} tasks completed` : 'Generate a plan using your target requirements and available assessment evidence.'}</p>
-      <Alert text={error || action.error}/><button disabled={loading || action.busy} onClick={() => void action.run(async () => setData(await api('/roadmaps/current', 'POST')))}>{action.busy ? 'Working…' : data ? 'Refresh roadmap' : 'Generate roadmap'}</button>
+    <Card title="Your learning roadmap"><Loading show={loading}/><p className="muted">{data ? `${data.tasks.filter(task => task.completed).length} of ${data.tasks.length} tasks completed · ${data.weeks ?? 4} weeks` : 'Generate a plan using your target requirements and available assessment evidence.'}</p>
+      <form onSubmit={event => {event.preventDefault(); void action.run(async () => setData(await api('/roadmaps/current', 'POST', {duration, unit})));}}>
+        <div className="columns"><label>Plan duration<input type="number" min={1} max={unit === 'months' ? 12 : 52} required disabled={loading || action.busy} value={duration} onChange={event => setDuration(Number(event.target.value))}/></label>
+          <label>Duration unit<select value={unit} disabled={loading || action.busy} onChange={event => {const selected = event.target.value as 'weeks' | 'months'; setUnit(selected); setDuration(value => Math.min(value, selected === 'months' ? 12 : 52));}}><option value="weeks">Weeks</option><option value="months">Months</option></select></label></div>
+        {unit === 'months' && <p className="muted">Month-based plans use 4 planning weeks per month. A 3-month plan covers 12 weeks.</p>}
+        <Alert text={error || action.error}/><button disabled={loading || action.busy}>{action.busy ? 'Generating roadmap…' : data ? 'Update roadmap' : 'Generate roadmap'}</button>
+      </form>
     </Card>
-    {data && <div className="columns">{[1, 2, 3, 4].map(week => <Card key={week} title={'Week ' + week}>{data.tasks.filter(task => task.week === week).map(task =>
+    {data && <div className="columns">{Array.from({length: data.weeks ?? 4}, (_, index) => index + 1).map(week => <Card key={week} title={'Week ' + week}>{data.tasks.filter(task => task.week === week).map(task =>
       <label className="task" key={task.id}><input type="checkbox" checked={task.completed} disabled={action.busy} onChange={event => {const completed = event.target.checked; void action.run(async () => setData(await api('/roadmaps/current/tasks/' + task.id, 'PATCH', {completed})));}}/>
       <span><strong>{task.topic}</strong><span>{task.activity}</span><span className="muted">{task.outcome}</span></span></label>)}</Card>)}</div>}
   </>;

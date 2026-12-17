@@ -1,6 +1,6 @@
 # An Intelligent AI Platform for Personalized Placement Preparation
 
-An Intelligent AI Platform for Personalized Placement Preparation brings resume and job-description analysis, skill gaps, coding practice, aptitude tests, written communication, and adaptive mock interviews into one preparation workspace. Approved senior interview experiences feed company- and role-specific retrieval. Assessments inform a four-week roadmap and a weighted readiness report.
+An Intelligent AI Platform for Personalized Placement Preparation brings resume and job-description analysis, skill gaps, coding practice, aptitude tests, written communication, and adaptive mock interviews into one preparation workspace. Approved senior interview experiences feed company- and role-specific retrieval. Assessments inform a roadmap with a user-selected duration and a weighted readiness report.
 
 ## Project idea
 
@@ -23,7 +23,7 @@ New accounts register with a username of 3â€“50 letters, numbers, dots, undersco
 5. **Practise:** generate 1â€“50 coding, aptitude, or communication questions and review structured results after submission.
 6. **Complete a mock interview:** answer five adaptive questions by typing or transcribing recorded speech.
 7. **Search experiences:** retrieve matching approved senior submissions first; use supported public evidence when no approved match exists in live mode.
-8. **Follow a roadmap:** generate a four-week plan around required gaps and weak topics, then save task completion.
+8. **Follow a roadmap:** choose a duration in weeks or months, generate a plan around required gaps and weak topics, then save task completion.
 9. **Track readiness:** review the latest relevant assessments, completed regular interview, and required-skill coverage for the current target.
 
 ## System architecture
@@ -294,3 +294,9 @@ Exact and near-duplicate checks run against previous coding prompts for the same
 Evaluation and next-question generation are separate requests: `/api/tests/{id}/questions/{qid}/submit` saves the answer and score, then the frontend calls `/api/tests/{id}/next`. If generation fails, saved progress remains available and a Generate next question button retries without regrading. The server will not generate ahead of an unanswered question. Completed tests produce one aggregate coding assessment only after the requested total is answered. Optimistic record versions protect concurrent updates. Existing saved batch tests and older clients that omit `adaptive_coding` keep their original behavior; aptitude, communication, mock interviews and skill verification retain their own workflows. All new state lives in existing JSON preparation records, so no database migration is required.
 
 When no approved senior candidates exist, coding generation explicitly enters `syllabus_only` mode. The backend selects a syllabus section/subtopic, prioritizing unused concepts, and supplies that focused scope to the model. Each retry uses a different section and receives validation feedback explaining rejection. Minor case/punctuation differences in returned syllabus labels are canonicalized; source provenance and duplicate checks still apply. This avoids repeatedly requesting the same popular problem from the full syllabus.
+
+### Configurable learning-roadmap duration
+
+Students choose 1–52 weeks or 1–12 months in Learning roadmap. Month-based plans use four planning weeks per month, explicitly explained in the UI: three months produces a 12-week plan, rather than calendar dates. Generation uses the target role, ranked required skill gaps, and weak assessment topics, with pacing adjusted to the total duration. Long plans are generated in batches of up to four absolute week numbers so each model response stays within its output limit; recent tasks guide later batches. Missing or out-of-range weeks reject the new plan without overwriting the saved plan.
+
+The API accepts `POST /api/roadmaps/current` with `{"duration":3,"unit":"months"}` and stores `duration`, `unit`, `weeks` and `tasks` in the existing roadmap JSON. Requests without a body retain an existing plan's duration, defaulting to four weeks for older plans. Task updates preserve duration metadata. Task identity includes its week, topic and activity; regeneration retains completed status for an unchanged task in the same week, including tasks from legacy four-week plans. Existing plan data remains readable without a database migration.

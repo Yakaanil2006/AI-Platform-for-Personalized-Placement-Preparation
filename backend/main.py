@@ -620,25 +620,42 @@ def get_roadmap(db: Db, user: CurrentUser):
     return record.data if record else None
 
 
+class RoadmapRequest(Input):
+    duration: int = Field(default=4, ge=1, le=52, strict=True)
+    unit: Literal["weeks", "months"] = "weeks"
+
+    @model_validator(mode="after")
+    def check_month_limit(self):
+        if self.unit == "months" and self.duration > 12:
+            raise ValueError("Choose up to 12 months or 52 weeks.")
+        return self
+
+
 @app.post("/api/roadmaps/current")
-def make_roadmap(db: Db, user: CurrentUser):
+def make_roadmap(db: Db, user: CurrentUser, payload: RoadmapRequest | None = None):
     target = job(user)
     record = roadmap_record(db, user)
-    previous = {task["id"]: task["completed"] for task in record.data["tasks"]} if record else {}
+    selected = payload or RoadmapRequest(duration=record.data.get("duration", 4) if record else 4,
+                                        unit=record.data.get("unit", "weeks") if record else "weeks")
+    weeks = selected.duration * (4 if selected.unit == "months" else 1)
+    previous = {(task["week"], task["topic"].strip().casefold(), task["activity"].strip().casefold()): task["completed"]
+                for task in record.data["tasks"]} if record else {}
     topics = {}
     for attempt in attempts(db, user):
         for topic, score in attempt["topics"].items():
             topics.setdefault(topic, score)
     weak = [topic for topic, score in sorted(topics.items(), key=lambda pair: pair[1]) if score < 70]
-    result = run("roadmap", {"gaps": gaps(db, user), "weak": weak,
+    result = run("roadmap", {"gaps": gaps(db, user), "weak": weak, "weeks": weeks,
                              "target": {"company": target["company"], "role": target["role"]}})
     tasks = {}
     for task in result["tasks"]:
-        key = digest(task["topic"].strip().casefold() + "\n" + task["activity"].strip().casefold())[:24]
-        tasks.setdefault(key, {**task, "id": key, "completed": previous.get(key, False)})
-    if {task["week"] for task in tasks.values()} != {1, 2, 3, 4}:
-        raise HTTPException(503, "The generated roadmap did not cover four weeks. Please retry.")
-    data = {"tasks": sorted(tasks.values(), key=lambda task: task["week"])}
+        signature = (task["week"], task["topic"].strip().casefold(), task["activity"].strip().casefold())
+        key = digest("\n".join(map(str, signature)))[:24]
+        tasks.setdefault(key, {**task, "id": key, "completed": previous.get(signature, False)})
+    if {task["week"] for task in tasks.values()} != set(range(1, weeks + 1)):
+        raise HTTPException(503, "The generated roadmap did not cover the requested duration. Your saved plan remains unchanged. Please retry.")
+    data = {"tasks": sorted(tasks.values(), key=lambda task: task["week"]),
+            "duration": selected.duration, "unit": selected.unit, "weeks": weeks}
     if record:
         record.data = data
     else:
@@ -653,7 +670,7 @@ def complete_task(task_id: str, payload: Progress, db: Db, user: CurrentUser):
     record = roadmap_record(db, user)
     if not record or not any(task["id"] == task_id for task in record.data["tasks"]):
         raise HTTPException(404, "Roadmap task not found.")
-    record.data = {"tasks": [{**task, "completed": payload.completed} if task["id"] == task_id else task
+    record.data = {**record.data, "tasks": [{**task, "completed": payload.completed} if task["id"] == task_id else task
                              for task in record.data["tasks"]]}
     db.commit()
     return record.data

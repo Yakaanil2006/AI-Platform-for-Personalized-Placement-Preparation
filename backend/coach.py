@@ -91,13 +91,13 @@ class Guidance(BaseModel):
 
 class RoadmapTask(BaseModel):
     topic: str
-    week: Annotated[int, Field(ge=1, le=4)]
+    week: Annotated[int, Field(ge=1, le=52)]
     activity: str
     outcome: str
 
 
 class Roadmap(BaseModel):
-    tasks: Annotated[list[RoadmapTask], Field(min_length=4, max_length=12)]
+    tasks: Annotated[list[RoadmapTask], Field(min_length=1, max_length=12)]
 
 
 class NvidiaModel:
@@ -287,10 +287,30 @@ def recommend(payload):
     priorities = list(dict.fromkeys([row["topic"] for row in gaps if row["required"] and row["status"] != "evidenced"]
                                    + weak + [row["topic"] for row in gaps if row["status"] != "evidenced"]
                                    + ["Coding practice", "Aptitude practice", "Interview practice", "Mock interview"]))
-    demo = lambda: dict(tasks=[dict(topic=topic, week=i + 1, activity=f"Practice {topic} with two timed exercises.",
-                                   outcome="Record one mistake and explain the corrected approach.") for i, topic in enumerate(priorities[:4])])
-    return generate(Roadmap, "Create a four-week roadmap. Cover every week, prioritize the supplied ranked topics, and give measurable outcomes.",
-                    {"priorities": priorities, "target": payload["target"]}, demo)
+    weeks = payload.get("weeks", 4)
+    tasks = []
+    # Bound each response to at most four weeks to stay within model output limits.
+    for start in range(1, weeks + 1, 4):
+        requested_weeks = list(range(start, min(start + 4, weeks + 1)))
+
+        def demo():
+            return dict(tasks=[dict(topic=priorities[(week - 1) % len(priorities)], week=week,
+                                    activity=f"Practice {priorities[(week - 1) % len(priorities)]} with two timed exercises.",
+                                    outcome="Record one mistake and explain the corrected approach.") for week in requested_weeks])
+
+        batch = generate(Roadmap,
+            "Create the requested portion of a personalized learning roadmap. Return tasks ONLY for requested_weeks, "
+            "using their absolute week numbers, with at least one and at most three tasks per requested week. "
+            "Prioritize supplied ranked skill gaps and weak assessment topics for the target company and role. "
+            "Adapt pacing to total_weeks: build foundations before applications, then timed practice and interview review. "
+            "Build on previous_tasks instead of repeating identical work. Give concrete activities and measurable outcomes. "
+            "Cover every requested week. Do not create tasks outside this batch or include dates or extra weeks.",
+            {"priorities": priorities, "target": payload["target"], "total_weeks": weeks,
+             "requested_weeks": requested_weeks, "previous_tasks": tasks[-12:]}, demo)
+        if {task["week"] for task in batch["tasks"]} != set(requested_weeks):
+            raise HTTPException(503, "The generated roadmap did not cover the requested weeks. Your saved plan remains unchanged. Please retry.")
+        tasks.extend(batch["tasks"])
+    return {"tasks": tasks}
 
 
 def next_question(payload):
