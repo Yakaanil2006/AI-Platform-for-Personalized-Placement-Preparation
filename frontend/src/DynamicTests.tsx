@@ -3,6 +3,7 @@ import {api, type Feedback} from './api';
 import {CodingPrompt} from './CodingPrompt';
 import {AnswerExplanation} from './AnswerExplanation';
 import {AptitudeTopics} from './AptitudeTopics';
+import {CodingTopics} from './CodingTopics';
 
 type Question = {id: string; topic: string; prompt: string; choices: string[]; section?: string; difficulty?: string;
   origin?: 'senior' | 'syllabus'; source?: {title: string; sample: boolean} | null};
@@ -60,6 +61,7 @@ export function DynamicTests({kind}: {kind: 'coding' | 'aptitude' | 'communicati
         <button disabled={busy}>{busy ? 'Working…' : 'Generate new test'}</button>
       </form><p className="muted">{kind === 'aptitude' ? 'Choose 1–50 questions from Quantitative Aptitude, Logical Reasoning, Verbal Ability, and Advanced Aptitude. Each new test varies the questions while staying within the syllabus and your chosen difficulty.' : kind === 'communication' ? 'Choose 1–50 questions across emails, introductions, project explanations, teamwork, client communication, and presentations. Recent questions are avoided, with practice scenarios available if AI generation repeats.' : 'Choose 1–50 questions, delivered one at a time. Start at Medium; scores of 80 or above raise difficulty, 50–79 keep it, and below 50 lower it. Relevant approved senior questions guide practice; otherwise questions use the DSA syllabus.'}</p>
       {kind === 'aptitude' && <AptitudeTopics/>}
+      {kind === 'coding' && <CodingTopics/>}
     </section>
     {error && <p className="error" role="alert">{error}</p>}
     {current && <section className="card"><h2>{current.total_count ?? current.questions.length}-question test{current.language ? " · " + current.language : ""}{current.adaptive_coding ? ' · Adaptive' : ''}</h2>

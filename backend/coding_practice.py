@@ -15,6 +15,19 @@ from .interview_duplicates import repeated_question
 
 SYLLABUS = json.loads(Path(__file__).with_name("coding_syllabus.json").read_text(encoding="utf-8"))
 LEVELS = ["easy", "medium", "hard"]
+HEADINGS = ["Task", "Function signature", "Constraints", "Example 1", "Example 2", "Complexity requirement"]
+
+
+def format_question(prompt):
+    """Accept inline/Markdown headings without rewriting embedded code."""
+    chunks = re.split(r"(```[\s\S]*?(?:```|$)|`[^`\n]+`)", prompt.replace("\r\n", "\n"))
+    pattern = r"(?<!\w)(?:\*\*)?(" + "|".join(re.escape(h) for h in HEADINGS) + r")(?:\*\*)?\s*:(?:\*\*)?"
+    labels = {heading.casefold(): heading for heading in HEADINGS}
+    for index, chunk in enumerate(chunks):
+        if chunk.startswith('`'):
+            continue
+        chunks[index] = re.sub(pattern, lambda match: "\n\n" + labels[match.group(1).casefold()] + ":\n", chunk, flags=re.I)
+    return "".join(chunks).strip()
 
 
 def next_difficulty(current, score):
@@ -91,6 +104,7 @@ def generate_question(db, target, language, difficulty, questions, results, prio
             {"target": target, "language": language, "difficulty": difficulty, "history": history,
              "senior_candidates": candidates, "syllabus": SYLLABUS,
              "excluded_questions": previous[-150:], "rejected_questions": rejected, "attempt": attempt}, demo)
+        result["prompt"] = format_question(result["prompt"])
         source = None
         if result["source_id"] is not None:
             match = next((item for item in candidates if item["id"] == result["source_id"]
@@ -107,8 +121,7 @@ def generate_question(db, target, language, difficulty, questions, results, prio
         if repeated_question(result["prompt"], previous + rejected):
             rejected.append(result["prompt"])
             continue
-        headings = ["Task", "Function signature", "Constraints", "Example 1", "Example 2", "Complexity requirement"]
-        if not all(re.search(r"(?im)^\s*" + re.escape(heading) + r"\s*:", result["prompt"]) for heading in headings):
+        if not all(re.search(r"(?im)^\s*" + re.escape(heading) + r"\s*:", result["prompt"]) for heading in HEADINGS):
             rejected.append(result["prompt"])
             continue
         return {"id": uuid4().hex, "topic": result["topic"], "subtopic": result["subtopic"],

@@ -20,11 +20,50 @@ def question_candidate(task="Find the largest value in an integer array.", sourc
                 prompt=f"Task:\n{task}\nFunction signature:\nUse the requested language.\nConstraints:\nThe input is nonempty.\nExample 1:\nInput: [1, 3]\nOutput: 3\nExample 2:\nInput: [-5]\nOutput: -5\nComplexity requirement:\nLinear time.")
 
 
+def test_coding_syllabus_is_authenticated_and_matches_generation_topics():
+    with TestClient(main.app) as client:
+        request(client, "GET", "/coding/syllabus", 401)
+        account(client, "coding-syllabus-view")
+        sections = request(client, "GET", "/coding/syllabus")
+        assert len(sections) == 26
+        assert sum(len(section["topics"]) for section in sections) == 370
+        assert {section["section"]: section["topics"] for section in sections} == coding_practice.SYLLABUS
+
+
 @pytest.mark.parametrize("current,score,expected", [
     ("medium", 80, "hard"), ("medium", 79, "medium"), ("medium", 50, "medium"),
     ("medium", 49, "easy"), ("easy", 0, "easy"), ("hard", 100, "hard")])
 def test_difficulty_boundaries(current, score, expected):
     assert coding_practice.next_difficulty(current, score) == expected
+
+
+def test_inline_and_markdown_headings_are_normalized_without_rewriting_code():
+    prompt = "**Task:** Return an array maximum. **Function signature:** `max_value(nums)` **Constraints:** Nonempty input. Example 1: Input: [1] Output: 1 Example 2: Input: [3] Output: 3 Complexity requirement: Linear time."
+    formatted = coding_practice.format_question(prompt)
+    for heading in coding_practice.HEADINGS:
+        assert heading + ':\n' in formatted
+    code = '```python\nprint("Task: keep this literal")\n```'
+    assert code in coding_practice.format_question("Task: Explain this code. " + code)
+    assert '`Task: literal`' in coding_practice.format_question("Task: Explain `Task: literal`.")
+
+
+def test_live_style_single_paragraph_problem_is_accepted(monkeypatch):
+    with TestClient(main.app) as client:
+        account(client, "adaptive-inline-headings")
+        target(client)
+        calls = []
+
+        def generated(schema, instruction, payload, demo):
+            calls.append(payload)
+            result = question_candidate()
+            result['prompt'] = ' '.join(result['prompt'].splitlines())
+            return result
+
+        monkeypatch.setattr(coding_practice, "generate", generated)
+        test = request(client, "POST", "/tests", 201, json={
+            "kind": "coding", "count": 2, "adaptive_coding": True})
+        assert len(calls) == 1
+        assert '\n\nFunction signature:\n' in test['questions'][0]['prompt']
 
 
 def test_adaptive_test_scores_then_advances_and_summarizes_once(monkeypatch):

@@ -787,6 +787,12 @@ def aptitude_syllabus(user: CurrentUser):
     return [{"section": section, "topics": list(topics), "scopes": topics} for section, topics in SYLLABUS.items()]
 
 
+@app.get("/api/coding/syllabus")
+def coding_syllabus(user: CurrentUser):
+    from .coding_practice import SYLLABUS as coding_topics
+    return [{"section": section, "topics": topics} for section, topics in coding_topics.items()]
+
+
 @app.post("/api/tests", status_code=201)
 def create_test(payload: TestRequest, db: Db, user: CurrentUser):
     from .coach import generate
