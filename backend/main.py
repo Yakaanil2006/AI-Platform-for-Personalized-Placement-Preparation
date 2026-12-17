@@ -761,6 +761,7 @@ def verify_aptitude(questions):
 
 
 class TestRequest(Input):
+    adaptive_coding: bool = False
     aptitude_mode: Literal["target", "general"] = "target"
     difficulty: Literal["easy", "medium", "hard", "mixed"] = "mixed"
     language: Literal["Python", "Java", "C++", "JavaScript"] = "Python"
@@ -770,11 +771,15 @@ class TestRequest(Input):
 
 def test_view(record):
     data = record.data
+    adaptive = data.get("adaptive_coding", False)
+    count = data.get("total_count", len(data["questions"])) if adaptive else len(data["questions"])
     return {"id": record.id, "kind": data["kind"],
             "language": data.get("language"),
             "questions": [{key: value for key, value in question.items() if key not in {"correct", "explanation", "answer_verified"}}
                           for question in data["questions"]],
-            "results": data["results"], "complete": len(data["results"]) == len(data["questions"])}
+            "results": data["results"], "complete": len(data["results"]) == count,
+            **({"adaptive_coding": True, "total_count": count,
+                "needs_next": len(data["results"]) == len(data["questions"]) < count} if adaptive else {})}
 
 
 @app.get("/api/aptitude/syllabus")
@@ -787,6 +792,10 @@ def create_test(payload: TestRequest, db: Db, user: CurrentUser):
     from .coach import generate
     target = job(user)
     prior = rows(db, user, "test")
+    if payload.kind == "coding" and payload.adaptive_coding:
+        from .coding_practice import generate_question
+        question = generate_question(db, target, payload.language, "medium", [], {}, prior)
+        return save_generated_test(db, user, target, payload, [question])
     if payload.kind == "communication":
         from .communication_questions import build_questions
         questions = build_questions(payload.count, target, prior, generate, QuestionBatch)
@@ -862,7 +871,8 @@ def create_test(payload: TestRequest, db: Db, user: CurrentUser):
 
 def save_generated_test(db, user, target, payload, questions):
     record = Record(user_id=user.id, target_id=target["id"], kind="test",
-                    data={"kind": payload.kind, "aptitude_mode": payload.aptitude_mode, "difficulty": payload.difficulty, "language": payload.language if payload.kind == "coding" else None, "questions": questions, "results": {}})
+                    data={"kind": payload.kind, "aptitude_mode": payload.aptitude_mode, "difficulty": payload.difficulty, "language": payload.language if payload.kind == "coding" else None, "questions": questions, "results": {},
+                          **({"adaptive_coding": True, "total_count": payload.count} if payload.kind == "coding" and payload.adaptive_coding else {})})
     db.add(record)
     db.commit()
     return test_view(record)
@@ -872,6 +882,27 @@ def save_generated_test(db, user, target, payload, questions):
 def tests(db: Db, user: CurrentUser):
     job(user)
     return [test_view(record) for record in rows(db, user, "test")]
+
+
+@app.post("/api/tests/{test_id}/next")
+def next_coding_question(test_id: str, db: Db, user: CurrentUser):
+    from .coding_practice import generate_question, next_difficulty
+    target = job(user)
+    record = db.get(Record, test_id)
+    if not record or (record.user_id, record.target_id, record.kind) != (user.id, target["id"], "test"):
+        raise HTTPException(404, "Test not found.")
+    data = record.data
+    if data["kind"] != "coding" or not data.get("adaptive_coding"):
+        raise HTTPException(422, "This test does not use adaptive coding questions.")
+    if not test_view(record)["needs_next"]:
+        return test_view(record)
+    last = data["questions"][-1]
+    difficulty = next_difficulty(last["difficulty"], data["results"][last["id"]]["score"])
+    question = generate_question(db, target, data["language"], difficulty, data["questions"],
+                                 data["results"], rows(db, user, "test"))
+    record.data = {**data, "questions": [*data["questions"], question]}
+    db.commit()
+    return test_view(record)
 
 
 @app.post("/api/tests/{test_id}/questions/{question_id}/submit")
@@ -915,9 +946,12 @@ def evaluate_test_answer(test_id, question_id, payload, db, user, *, recheck=Fal
         result = run(kind, {"prompt": question["prompt"], "answer": payload.answer, "language": language})
         if kind == "coding":
             result["method"] = "Static code review"
+            if record.data.get("adaptive_coding"):
+                result["submitted_answer"] = payload.answer
     results = {**record.data["results"], question_id: result}
     record.data = {**record.data, "results": results}
-    if len(results) == len(record.data["questions"]):
+    expected_count = record.data.get("total_count", len(record.data["questions"])) if record.data.get("adaptive_coding") else len(record.data["questions"])
+    if len(results) == expected_count:
         topics = {}
         for q in record.data["questions"]:
             topics.setdefault(q["topic"], []).append(results[q["id"]]["score"])

@@ -8,7 +8,7 @@ from difflib import SequenceMatcher
 def question_tokens(prompt):
     text = unicodedata.normalize("NFKC", prompt).casefold()
     # Prefer the actual task over shared role context, examples and instructions.
-    core = re.search(r"(?:^|\n)\s*(?:#+\s*)?(?:question|task)\s*:\s*(.*?)(?=\n\s*(?:#+\s*)?(?:context|what to cover|example\s*\d*|constraints|follow.up)\s*:|\Z)",
+    core = re.search(r"(?:^|\n)\s*(?:#+\s*)?(?:question|task)\s*:\s*(.*?)(?=\n\s*(?:#+\s*)?(?:context|what to cover|function signature|complexity requirement|example\s*\d*|constraints|follow.up)\s*:|\Z)",
                      text, re.S)
     if core:
         text = core.group(1)

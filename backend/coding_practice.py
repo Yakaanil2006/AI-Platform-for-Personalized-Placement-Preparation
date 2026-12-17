@@ -1,0 +1,117 @@
+"""Adaptive coding generation using approved reports, then the supplied syllabus."""
+
+import json
+import re
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+
+from .coach import generate, normalized_name, normalized_role
+from .db import Experience
+from .interview_duplicates import repeated_question
+
+SYLLABUS = json.loads(Path(__file__).with_name("coding_syllabus.json").read_text(encoding="utf-8"))
+LEVELS = ["easy", "medium", "hard"]
+
+
+def next_difficulty(current, score):
+    step = 1 if score >= 80 else -1 if score < 50 else 0
+    return LEVELS[max(0, min(2, LEVELS.index(current) + step))]
+
+
+class CodingQuestion(BaseModel):
+    topic: str = Field(min_length=1, max_length=100)
+    subtopic: str = Field(min_length=1, max_length=150)
+    prompt: str = Field(min_length=20, max_length=12000)
+    source_id: str | None = None
+    source_question_index: int | None = Field(default=None, ge=0)
+
+
+def senior_questions(db, target):
+    reports = db.scalars(select(Experience).where(Experience.status == "approved").order_by(Experience.id)).all()
+    candidates = []
+    for report in reports:
+        if normalized_name(report.company) != normalized_name(target["company"]):
+            continue
+        if normalized_role(report.role) != normalized_role(target["role"]):
+            continue
+        for index, prompt in enumerate(report.content.get("questions", [])):
+            candidates.append({"id": report.id, "question_index": index, "question": prompt,
+                               "title": report.content.get("title", "Senior interview experience"),
+                               "topics": report.content.get("topics", []), "sample": report.sample})
+    return candidates
+
+
+def generate_question(db, target, language, difficulty, questions, results, prior):
+    previous = list(dict.fromkeys(q["prompt"] for record in prior if record.data.get("kind") == "coding"
+                                 for q in record.data.get("questions", [])))
+    previous = list(dict.fromkeys(previous + [q["prompt"] for q in questions]))
+    used_sources = {(q.get("source", {}).get("id"), q.get("source", {}).get("question_index"))
+                    for record in prior if record.data.get("kind") == "coding"
+                    for q in record.data.get("questions", []) if q.get("source")}
+    used_sources.update((q["source"]["id"], q["source"]["question_index"])
+                        for q in questions if q.get("source"))
+    candidates = [item for item in senior_questions(db, target)
+                  if (item["id"], item["question_index"]) not in used_sources]
+    # Bound provider context; the exclusion check itself uses all prior prompts.
+    candidates = candidates[:100]
+    history = [{"topic": q["topic"], "difficulty": q.get("difficulty"), "prompt": q["prompt"],
+                "answer": results[q["id"]].get("submitted_answer", ""),
+                "score": results[q["id"]]["score"],
+                "improvements": results[q["id"]].get("improvements", [])}
+               for q in questions if q["id"] in results][-5:]
+    rejected = []
+    for attempt in range(3):
+        def demo():
+            topics = [(section, topic) for section, topics in SYLLABUS.items() for topic in topics]
+            position = len(previous) + attempt
+            section, topic = topics[position % len(topics)]
+            return dict(topic=section, subtopic=topic,
+                        prompt=f"Task:\nImplement {topic}.\n\nFunction signature:\nUse {language} for your implementation.\n\nConstraints:\nExplain valid inputs and boundary cases.\n\nExample 1:\nDescribe a normal-case dry run.\n\nExample 2:\nDescribe an edge-case dry run.\n\nComplexity requirement:\nAnalyze time and auxiliary space.\nDemo practice prompt at {difficulty} difficulty.",
+                        source_id=None, source_question_index=None)
+
+        result = generate(CodingQuestion,
+            "Generate exactly one self-contained coding problem in the selected programming language and requested difficulty. "
+            "Use the student's previous answers, scores and improvements to phrase a suitable next problem. "
+            "Prefer a relevant coding question from supplied approved senior_candidates. Preserve its original algorithmic "
+            "concept while adapting wording, examples, function signature and constraints to language and difficulty. "
+            "Do not treat behavioral, HR or general discussion questions as coding questions. Set source_id and "
+            "source_question_index exactly to the selected candidate's identifiers. If no relevant unused coding question "
+            "is available, generate your own problem ONLY from syllabus; use an exact section as topic and an exact "
+            "subtopic from that section, with both source fields null. Never fabricate provenance or employer claims. "
+            "Do not repeat or paraphrase excluded_questions or rejected_questions; changing numbers alone is not fresh. "
+            "Choose another concept when a senior question would repeat a previous task. "
+            "Use these exact headings on separate lines: Task:, Function signature:, Constraints:, Example 1:, "
+            "Example 2:, Complexity requirement:. Include concrete Input:, Output:, and Explanation: in examples. "
+            "Use the selected language's types and terminology; do not default to Python. "
+            "Keep complexity and constraints achievable for the requested difficulty. Do not give the solution.",
+            {"target": target, "language": language, "difficulty": difficulty, "history": history,
+             "senior_candidates": candidates, "syllabus": SYLLABUS,
+             "excluded_questions": previous[-150:], "rejected_questions": rejected, "attempt": attempt}, demo)
+        source = None
+        if result["source_id"] is not None:
+            match = next((item for item in candidates if item["id"] == result["source_id"]
+                          and item["question_index"] == result["source_question_index"]), None)
+            if match is None:
+                rejected.append(result["prompt"])
+                continue
+            source = {"id": match["id"], "question_index": match["question_index"], "title": match["title"],
+                      "reported_question": match["question"], "sample": match["sample"]}
+        elif (result["source_question_index"] is not None
+              or result["subtopic"] not in SYLLABUS.get(result["topic"], [])):
+            rejected.append(result["prompt"])
+            continue
+        if repeated_question(result["prompt"], previous + rejected):
+            rejected.append(result["prompt"])
+            continue
+        headings = ["Task", "Function signature", "Constraints", "Example 1", "Example 2", "Complexity requirement"]
+        if not all(re.search(r"(?im)^\s*" + re.escape(heading) + r"\s*:", result["prompt"]) for heading in headings):
+            rejected.append(result["prompt"])
+            continue
+        return {"id": uuid4().hex, "topic": result["topic"], "subtopic": result["subtopic"],
+                "prompt": result["prompt"], "choices": [], "difficulty": difficulty,
+                "origin": "senior" if source else "syllabus", "source": source}
+    raise HTTPException(503, "Could not generate a fresh coding question. Your saved progress remains unchanged. Please retry.")
