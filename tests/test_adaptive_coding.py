@@ -9,9 +9,9 @@ from backend import coding_practice, main
 from backend.db import Experience, Session
 
 
-def target(client):
+def target(client, company="Adaptive Labs"):
     return request(client, "POST", "/job-descriptions", json={
-        "company": "Adaptive Labs", "role": "Engineer", "description": "Required: Python, SQL"})
+        "company": company, "role": "Engineer", "description": "Required: Python, SQL"})
 
 
 def question_candidate(task="Find the largest value in an integer array.", source_id=None, index=None):
@@ -181,7 +181,7 @@ def test_senior_adaptation_receives_language_and_validates_provenance(monkeypatc
 def test_invalid_source_and_outside_syllabus_are_retried(monkeypatch):
     with TestClient(main.app) as client:
         account(client, "adaptive-syllabus-validation")
-        target(client)
+        target(client, "Syllabus Validation Labs")
         calls = []
 
         def generated(schema, instruction, payload, demo):
@@ -197,7 +197,32 @@ def test_invalid_source_and_outside_syllabus_are_retried(monkeypatch):
             "kind": "coding", "count": 1, "adaptive_coding": True})
         assert len(calls) == 3
         assert test["questions"][0]["origin"] == "syllabus"
-        assert len(calls[0]["syllabus"]) == 26
+        assert len(calls[0]["syllabus"]) == 1
+        assert calls[0]["generation_mode"] == "syllabus_only"
+        assert calls[0]["senior_candidates"] == []
+        assert len({call["requested_topic"]["section"] for call in calls}) == 3
+        assert len(calls[-1]["validation_feedback"]) == 2
+
+
+def test_no_senior_data_generates_from_a_planned_syllabus_topic(monkeypatch):
+    with TestClient(main.app) as client:
+        account(client, "adaptive-without-seniors")
+        target(client, "No Senior Data Labs")
+
+        def generated(schema, instruction, payload, demo):
+            assert payload["senior_candidates"] == []
+            assert payload["generation_mode"] == "syllabus_only"
+            selected = payload["requested_topic"]
+            assert payload["syllabus"] == {selected["section"]: [selected["subtopic"]]}
+            return {**question_candidate(), "topic": selected["section"].lower(),
+                    "subtopic": selected["subtopic"].lower()}
+
+        monkeypatch.setattr(coding_practice, "generate", generated)
+        test = request(client, "POST", "/tests", 201, json={
+            "kind": "coding", "count": 1, "adaptive_coding": True})
+        question = test["questions"][0]
+        assert question["origin"] == "syllabus" and question["source"] is None
+        assert question["subtopic"] in coding_practice.SYLLABUS[question["topic"]]
 
 
 def test_repeat_coding_questions_rejected_across_tests(monkeypatch):
