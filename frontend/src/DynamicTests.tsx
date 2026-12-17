@@ -59,7 +59,25 @@ export function DynamicTests({kind}: {kind: 'coding' | 'aptitude' | 'communicati
           </select></label>
         </>}
         <button disabled={busy}>{busy ? 'Working…' : 'Generate new test'}</button>
-      </form><p className="muted">{kind === 'aptitude' ? 'Choose 1–50 questions from Quantitative Aptitude, Logical Reasoning, Verbal Ability, and Advanced Aptitude. Each new test varies the questions while staying within the syllabus and your chosen difficulty.' : kind === 'communication' ? 'Choose 1–50 questions across emails, introductions, project explanations, teamwork, client communication, and presentations. Recent questions are avoided, with practice scenarios available if AI generation repeats.' : 'Choose 1–50 questions, delivered one at a time. Start at Medium; scores of 80 or above raise difficulty, 50–79 keep it, and below 50 lower it. Relevant approved senior questions guide practice; otherwise questions use the DSA syllabus.'}</p>
+      </form>
+      {kind === 'coding' ? <ul className="muted">
+        <li>Choose 1–50 questions, delivered one at a time.</li>
+        <li>Start at Medium difficulty.</li>
+        <li>Scores of 80 or above raise difficulty.</li>
+        <li>Scores of 50–79 keep the current difficulty.</li>
+        <li>Scores below 50 lower difficulty.</li>
+        <li>Relevant approved senior questions guide practice; otherwise questions use the DSA syllabus.</li>
+      </ul> : kind === 'aptitude' ? <ul className="muted">
+        <li>Choose 1–50 questions.</li>
+        <li>Practice Quantitative Aptitude, Logical Reasoning, Verbal Ability, and Advanced Aptitude.</li>
+        <li>Each new test varies the questions.</li>
+        <li>Questions stay within the syllabus and your chosen difficulty.</li>
+      </ul> : <ul className="muted">
+        <li>Choose 1–50 questions.</li>
+        <li>Practice emails, introductions, project explanations, teamwork, client communication, and presentations.</li>
+        <li>Recent questions are avoided.</li>
+        <li>Practice scenarios are available if AI generation repeats.</li>
+      </ul>}
       {kind === 'aptitude' && <AptitudeTopics/>}
       {kind === 'coding' && <CodingTopics/>}
     </section>
