@@ -295,8 +295,10 @@ def gaps(db, user):
             if record.data["score"] is not None:
                 evidence.append({"topics": {record.data["focus_skill"]: record.data["score"]}})
         else:
-            evidence.append({"topics": {turn["question"]["topic"]: turn["feedback"]["score"]
-                                        for turn in reversed(record.data["turns"])}})
+            # Keep individual turns newest first. A dict comprehension would
+            # overwrite a newer score when the same skill is asked again.
+            evidence.extend({"topics": {turn["question"]["topic"]: turn["feedback"]["score"]}}
+                            for turn in reversed(record.data["turns"]))
     return skill_gaps(user.resume.get("analysis", {}), user.target.get("analysis", {}), evidence)
 
 
@@ -961,7 +963,7 @@ def evaluate_test_answer(test_id, question_id, payload, db, user, *, recheck=Fal
         question = {**question, "correct": result["correct_choice"], "explanation": result["explanation"], "answer_verified": True}
         record.data = {**record.data, "questions": [question if q["id"] == question_id else q for q in record.data["questions"]]}
     else:
-        if not payload.answer or (kind == "coding" and not payload.language):
+        if not payload.answer.strip() or (kind == "coding" and not payload.language):
             raise HTTPException(422, "Enter an answer and select a coding language.")
         language = record.data.get("language") or payload.language
         if kind == "coding" and record.data.get("language") and payload.language != language:

@@ -63,6 +63,17 @@ def next_difficulty(current, score):
     return LEVELS[max(0, min(2, LEVELS.index(current) + step))]
 
 
+def complete_sections(prompt):
+    """Require one nonempty section per heading; code literals are not headings."""
+    visible = re.sub(r"```[\s\S]*?(?:```|$)", lambda match: "CODE" + "\n" * match[0].count("\n"), prompt)
+    pattern = r"(?im)^\s*(" + "|".join(re.escape(h) for h in HEADINGS) + r")\s*:"
+    matches = list(re.finditer(pattern, visible))
+    if [match[1].casefold() for match in matches] != [heading.casefold() for heading in HEADINGS]:
+        return False
+    return all(visible[match.end():matches[index + 1].start() if index + 1 < len(matches) else len(visible)].strip()
+               for index, match in enumerate(matches))
+
+
 class CodingQuestion(BaseModel):
     topic: str = Field(min_length=1, max_length=100)
     subtopic: str = Field(min_length=1, max_length=150)
@@ -166,8 +177,8 @@ def generate_question(db, target, language, difficulty, questions, results, prio
         if repeated_question(result["prompt"], previous + rejected):
             reject(result, "Repeated task; solve a different concept using the new requested_topic, not renamed values or rephrased wording.")
             continue
-        if not all(re.search(r"(?im)^\s*" + re.escape(heading) + r"\s*:", result["prompt"]) for heading in HEADINGS):
-            reject(result, "Missing coding sections; include all six requested headings and their content.")
+        if not complete_sections(result["prompt"]):
+            reject(result, "Incomplete coding sections; include all six requested headings once, in order, with nonempty content.")
             continue
         return {"id": uuid4().hex, "topic": result["topic"], "subtopic": result["subtopic"],
                 "prompt": result["prompt"], "choices": [], "difficulty": difficulty,

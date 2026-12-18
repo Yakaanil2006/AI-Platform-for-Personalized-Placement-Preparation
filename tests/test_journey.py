@@ -305,6 +305,24 @@ def test_duplicate_questions_are_replaced(monkeypatch):
         assert [question["prompt"] for question in result["questions"]] == ["First question", "Second question"]
 
 
+@pytest.mark.parametrize("kind", ["coding", "communication"])
+def test_blank_written_answer_does_not_call_model_or_save_score(monkeypatch, kind):
+    with TestClient(main.app) as client:
+        account(client, "blank-answer-" + kind)
+        request(client, "POST", "/job-descriptions", json={
+            "company": "Example", "role": "Engineer", "description": "Required: Python"})
+        test = request(client, "POST", "/tests", 201, json={"kind": kind, "count": 1})
+
+        def unexpected_model_call(*args, **kwargs):
+            pytest.fail("Blank answers must be rejected before model evaluation")
+
+        monkeypatch.setattr(main, "run", unexpected_model_call)
+        request(client, "POST", f"/tests/{test['id']}/questions/{test['questions'][0]['id']}/submit", 422,
+                json={"answer": " \n\t ", "language": "Python"})
+        saved = next(item for item in request(client, "GET", "/tests") if item["id"] == test["id"])
+        assert saved["results"] == {} and not saved["complete"]
+
+
 def test_focused_skill_interview_updates_evidence_after_completion(monkeypatch):
     scores = iter([90, 70, 50, 40, 40, 40])
     original = main.run

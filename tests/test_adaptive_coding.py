@@ -47,6 +47,15 @@ def test_inline_and_markdown_headings_are_normalized_without_rewriting_code():
     assert '`Task: literal`' in coding_practice.format_question("Task: Explain `Task: literal`.")
 
 
+def test_coding_sections_reject_empty_duplicate_and_code_only_headings():
+    prompt = question_candidate()["prompt"]
+    assert coding_practice.complete_sections(prompt)
+    assert not coding_practice.complete_sections(prompt.replace("The input is nonempty.", ""))
+    assert not coding_practice.complete_sections(prompt + "\nTask:\nAnother task")
+    assert not coding_practice.complete_sections("```text\n" + prompt + "\n```")
+    assert coding_practice.complete_sections(prompt.replace("Use the requested language.", "```python\ndef solve(nums):\n    pass\n```"))
+
+
 def test_live_style_single_paragraph_problem_is_accepted(monkeypatch):
     with TestClient(main.app) as client:
         account(client, "adaptive-inline-headings")
