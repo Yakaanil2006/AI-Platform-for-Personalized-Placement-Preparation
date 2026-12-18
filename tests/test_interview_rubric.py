@@ -61,6 +61,28 @@ def test_invalid_live_rubric_is_rejected_without_silently_changing_score(monkeyp
     assert failure.value.status_code == 503
 
 
+def test_invalid_interview_feedback_retries_once_and_validates_again(monkeypatch):
+    calls = []
+
+    class Model:
+        def with_structured_output(self, schema, **_kwargs):
+            return self
+
+        def invoke(self, messages):
+            calls.append(messages[0][1])
+            result = feedback()
+            if len(calls) == 1:
+                result["score"] = 65
+            return result
+
+    monkeypatch.setattr(coach, "DEMO", False)
+    monkeypatch.setattr(coach, "model", Model)
+    result = coach.feedback("interview", {"prompt": "Explain COUNT(*)", "answer": "Counts rows."})
+    assert result["score"] == 100
+    assert len(calls) == 2
+    assert "previous response failed validation" in calls[1]
+
+
 @pytest.mark.parametrize("kind", ["coding", "communication"])
 def test_other_feedback_formats_do_not_require_rubrics(kind):
     result = coach.feedback(kind, {"answer": "Explain the task and measured result."})
