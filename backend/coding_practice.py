@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from .coach import generate, normalized_name, normalized_role
+from .coach import generate, normalized_name, matching_roles
 from .db import Experience
 from .interview_duplicates import repeated_question
 
@@ -84,11 +84,13 @@ class CodingQuestion(BaseModel):
 
 def senior_questions(db, target):
     reports = db.scalars(select(Experience).where(Experience.status == "approved").order_by(Experience.id)).all()
+    reports = [report for report in reports if normalized_name(report.company) == normalized_name(target["company"])]
+    eligible = matching_roles(target["company"], target["role"], tuple(sorted({r.role for r in reports}))) if reports else ()
     candidates = []
     for report in reports:
         if normalized_name(report.company) != normalized_name(target["company"]):
             continue
-        if normalized_role(report.role) != normalized_role(target["role"]):
+        if report.role not in eligible:
             continue
         for index, prompt in enumerate(report.content.get("questions", [])):
             candidates.append({"id": report.id, "question_index": index, "question": prompt,

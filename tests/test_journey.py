@@ -799,11 +799,12 @@ def test_retrieval_role_aliases_broad_queries_and_keyword_matches(monkeypatch):
         db.flush()
         # A zero semantic score must not discard exact keyword or broad metadata matches.
         monkeypatch.setattr(coach, "embed", lambda texts: [[0.0, 1.0] + [0.0] * 382 for _ in texts])
-        for query in ("Frequent questions", "PostgreSQL", "Interview process"):
+        for query in ("Frequent questions", "PostgreSQL", "Interview process", "Topics expected", "Topics covered"):
             sources = coach.retrieve(db, "retrieval   labs", " dse ", query)
             assert [source["id"] for source in sources] == [approved.id]
         assert coach.retrieve(db, "Retrieval Labs", "Accountant", "PostgreSQL") == []
         assert coach.retrieve(db, "Retrieval Labs", "DSE", "photosynthesis") == []
+        assert coach.retrieve(db, "Retrieval Labs", "DSE", "photosynthesis topics") == []
 
 
 def test_expanded_aptitude_topics_have_scopes_and_valid_demo_choices():
